@@ -71,7 +71,6 @@ class AS_Config:
         self._client = udp_client.SimpleUDPClient(vrcIp, vrcPort)
         self.change = 0
         self.changed = False
-        self.is_close = False
         self.zone_dict: dict = {}
         self.min_val = 0
 
@@ -104,6 +103,10 @@ class AS_Config:
         self.send_message(self.get_message("sps"), False)
         self.send_message(self.get_message("throb"), False)
 
+    #Reload current config
+    def reload_callback(self, address: str, x: bool) -> None:
+        self.changed = True
+
     #Minimum arousal value
     def set_min_val(self, address: str, x: float) -> None:
         self.min_val = x
@@ -126,6 +129,7 @@ class AS_Config:
         self.dispatch_add("/avatar/change", callback.ID)
         self.dispatch_add("/avatar/parameters/arousalsys/reset", 98)
         self.dispatch_add("/avatar/parameters/arousalsys/min_val", 99)
+        self.dispatch_add("/avatar/parameters/arousalsys/reload", 100)
         clear_ui()
 
     #OSC Helper functions
@@ -141,6 +145,8 @@ class AS_Config:
                 return self.reset_callback
             case 99:
                 return self.set_min_val
+            case 100:
+                return self.reload_callback
             case _:
                 raise Exception("No valid handler ID supplied")
     
@@ -210,7 +216,6 @@ class AS_Object():
         self.name: str = name
         self.type: str = type
         self.last_pos: float = float("-inf")
-        self.__is_close: bool = False
         self.__pos_list: list = []
         self.dispatcher: Dispatcher = dispatcher
         self.multiplier: float = multiplier
@@ -218,7 +223,7 @@ class AS_Object():
         self.__message_preamble: str = message_preamble
 
     def __repr__(self):
-        return f"{self.name}: {self.type=}, {self.dispatcher=}, {self.__map_dict=}, {self.__is_close=}"
+        return f"{self.name}: {self.type=}, {self.dispatcher=}, {self.__map_dict=}"
     
     #Filters for all messages from OSCGB relevant to this specific SPS component. Further filtering and handling will be done from object functions per response
     def filter_callback(self, address: str, *args: any) -> None:
@@ -227,20 +232,12 @@ class AS_Object():
         
         if f"{self.__message_preamble}{self.name}/" not in address:
             return
-        
-        if "Close" in address and args[0] is not type(bool):
-            self.__is_close = args[0]
 
         elif ("TouchSelf" in address or 
             "TouchOthers" in address or
-            "PenOthers" in address or
-            "PenSelf" in address or
-            "PenOthersNewRoot" in address or
-            "PenOthersNewTip" in address or
+            "DepthOthers" in address or
+            "DepthSelf" in address or
             "FrotOthers" in address
-            ) and (
-            self.__is_close is True and
-            args[0] is type(float)  
             ):
             current_pos = round(args[0], 3)
             if current_pos is not self.last_pos:
@@ -248,16 +245,6 @@ class AS_Object():
             if len(self.__pos_list) > 25:
                 self.__pos_list.pop(0)
 
-        elif ("Others" in address or 
-            "Self" in address or
-            "PenSelfNewRoot" in address or
-            "PenSelfNewTip" in address
-            ):
-            current_pos = round(args[0], 3)
-            if current_pos is not self.last_pos:
-                self.__pos_list.append(current_pos)
-            if len(self.__pos_list) > 25:
-                self.__pos_list.pop(0)
         print(end="")
         return
 
@@ -294,9 +281,6 @@ class AS_Object():
     def get_arousal_val(self) -> float:
         return self.__get_delta_vel() * self.multiplier
     
-    def is_touched(self) -> bool:
-        return self.__is_close
-    
     def clear_mapping(self):
         #Clears all mappings on the dispatcher for this object. Handlers are associated in __map_dict
         for mapping in self.__map_dict:
@@ -322,6 +306,3 @@ class AS_Object():
     
     def decay_pos_list(self) -> None:
         self.__pos_list.pop()
-
-    def set_is_close(self) -> None:
-        self.__is_close = True

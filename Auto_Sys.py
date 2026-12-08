@@ -87,12 +87,27 @@ def config_bits(bits_select, config) -> object:
         arousal_decay=decay, 
         arousal_timeout=timeout,
         )
-    
-    new_bits.add_parameter("pre", config['pre'])
-    new_bits.add_parameter("sps", config['sps'])
-    new_bits.add_parameter("aroused", config['aroused'])
-    new_bits.add_parameter("erect", config['erect'])
-    new_bits.add_parameter("throb", config['throb'])
+    #check each parameter for a valid value. Prior issues were had with users removing placeholder values
+    if config['pre'] != "" or config['pre'] != None:
+        new_bits.add_parameter("pre", config['pre'])
+    else:
+        new_bits.add_parameter("pre", "")
+    if config['sps'] != "" or config['sps'] != None:
+        new_bits.add_parameter("sps", config['sps'])
+    else:
+        new_bits.add_parameter("pre", "")
+    if config['aroused'] != "" or config['aroused'] != None:
+        new_bits.add_parameter("aroused", config['aroused'])
+    else:
+            new_bits.add_parameter("pre", "")
+    if config['erect'] != "" or config['erect'] != None:
+        new_bits.add_parameter("erect", config['erect'])
+    else:
+            new_bits.add_parameter("pre", "")
+    if config['throb'] != "" or config['throb'] != None:
+        new_bits.add_parameter("throb", config['throb'])
+    else:
+            new_bits.add_parameter("pre", "")
     try:
         new_bits.pre[0] = float(config['pre_start'])
     except:
@@ -216,21 +231,18 @@ async def arousalloop(dispatcher):
                     continue
                 if time.time() > start_time + 0.1:
                     change = change_arousal(zone_obj, vr_bits.arousal_increase)
-                    if zone_obj.is_touched() and (zone_obj.type != "Touchzone" or zone_obj.type != "Ring"):
-                        vr_bits.arousal += change
-                        vr_bits.last_touch = time.time()
-                    elif change > 0.0005 and (zone_obj.type == "Touchzone" or zone_obj.type == "Ring"):
+                    if change > 0.0005:
                             vr_bits.arousal += change
                             vr_bits.last_touch = time.time()
-                #If not touched, remove stale values (to better track the change since last check)
-                if zone_obj.get_pos_list_len() > 0:
-                    zone_obj.decay_pos_list()
+                    #If not touched, remove stale values (to better track the change since last check)
+                    if zone_obj.get_pos_list_len() > 0:
+                        zone_obj.decay_pos_list()
             
             #latch states
-            if vr_bits.arousal > vr_bits.pre[0] and vr_bits.pre[1] is False: #enable dripping after a certain threshold
+            if vr_bits.arousal > vr_bits.pre[0] and vr_bits.pre[1] is False: #enable dripping after a certain threshold. Single fire
                 vr_bits.pre[1] = True
                 vr_bits.send_message(vr_bits.get_message("pre"), True)
-            if vr_bits.arousal > vr_bits.throb[0] and vr_bits.throb[1] is False: #enable throbbing after a certain threshold
+            if vr_bits.arousal > vr_bits.throb[0] and vr_bits.throb[1] is False: #enable throbbing after a certain threshold. Single fire
                 vr_bits.throb[1] = True
                 vr_bits.send_message(vr_bits.get_message("throb"), True)
             if vr_bits.arousal > vr_bits.sps[0] and vr_bits.sps[1] is False:

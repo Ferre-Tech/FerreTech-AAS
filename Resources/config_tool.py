@@ -9,7 +9,7 @@ from Resources.loadfile import check_for_config
 TEMPLATE = (
     "name={0}\n\n" +
     "#Sets the value all multipliers start at\n" +
-    "base_arousal_increase=0.2\n" +
+    "base_arousal_increase=0.02\n" +
     "#How quickly arousal goes down after not being touched\n" +
     "arousal_decay=0.001\n" +
     "#How long since the last touch before arousal decay begins. First value is below 1.0, second is after 1.0. separate values with a comma\n" +
@@ -122,7 +122,7 @@ def parse_config_file(avatar_config:dict, id:str, filepath:str) -> bool:
     av_name = avatar_config["name"]
 
     for param in parameters: #Search for OSCGB specific nomenclature in order to pull just the values we need
-        msg = re.search("VF\\d+[0-9]_\\w+", param["name"])
+        msg = re.search("VF_\\d+[0-9]_\\w+", param["name"])
         if msg != None:
             osc_msg["namelist"].append(msg.string)
         if ("OGB" in param["name"] or "VFH" in param["name"]) and "version" not in param["name"]:
@@ -179,11 +179,11 @@ def parse_config_file(avatar_config:dict, id:str, filepath:str) -> bool:
                     sps_type = -1
                     for item in msg: #Set SPS type
                         match item:
-                            case 'Orf':
+                            case 'Socket':
                                 sps_type = callback.HOLE.value
-                            case 'Pen':
+                            case 'Plug':
                                 sps_type = callback.VELOCITY.value
-                            case 'Zone':
+                            case 'Touch':
                                 sps_type = callback.TOUCH.value
                     if sps_type != -1: #Prevents empty final line being written, potentially from the version tag from OSCGB
                         msg_dict[name] = "/".join(msg[:-1]) + f", {sps_type}"

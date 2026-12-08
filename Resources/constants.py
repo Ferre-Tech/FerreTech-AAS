@@ -13,7 +13,7 @@ class callback(Enum):
 DEBUG = False
 LINE_LIMIT = 15
 
-VERSION = "2.6.4"
+VERSION = "2.6.5"
 
 UI_HEADER_TEMPLATE = (
     "FerreTech Auto-Arousal system v{0}\n" +
@@ -25,7 +25,7 @@ TEMPLATE = (
     "avtr_abc12345-1234-5678-abcd-abcdef1234567\n\n"
     "name=TEMPLATE\n\n" +
     "#Sets the value all multipliers start at\n" +
-    "base_arousal_increase=0.2\n" +
+    "base_arousal_increase=0.02\n" +
     "#How quickly arousal goes down after not being touched\n" +
     "arousal_decay=0.001\n" +
     "#How long since the last touch before arousal decay begins. First value is below 1.0, second is after 1.0. Separate values with a comma\n" +
