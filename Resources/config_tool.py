@@ -122,7 +122,7 @@ def parse_config_file(avatar_config:dict, id:str, filepath:str) -> bool:
     av_name = avatar_config["name"]
 
     for param in parameters: #Search for OSCGB specific nomenclature in order to pull just the values we need
-        msg = re.search("VF_\\d+[0-9]_\\w+", param["name"])
+        msg = re.search("VF_\\w+_", param["name"])
         if msg != None:
             osc_msg["namelist"].append(msg.string)
         if ("OGB" in param["name"] or "VFH" in param["name"]) and "version" not in param["name"]:
