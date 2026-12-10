@@ -217,7 +217,9 @@ async def arousalloop(dispatcher):
 
     if av_config == None:
         vr_bits.id = ""
-    
+
+    #try to clear all the OSC mappings to avoid doubled messaging
+    vr_bits.clear_mapping()
     vr_bits = config_bits(vr_bits, load_config(av_config))
     
     while True: #Program Async Main
@@ -283,6 +285,7 @@ async def arousalloop(dispatcher):
                             file.close
                             break
                 if av_config != None:
+                    vr_bits.clear_mapping()
                     vr_bits = config_bits(vr_bits, load_config(av_config))
                 else:
                     vr_bits.id = ""
