@@ -27,7 +27,7 @@ def redraw_ui() -> None:
         print(msg)
 
 def make_ui_meter() -> str:
-
+    global current_arousal
     ui_bar = "\033[31m~{"
     tmp = round(current_arousal, 0)
     for i in range(21):

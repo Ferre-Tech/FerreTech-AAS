@@ -240,8 +240,11 @@ class AS_Object():
             "FrotOthers" in address
             ):
             current_pos = round(args[0], 3)
+            if current_pos < 0:
+                current_pos = current_pos * -1
             if current_pos is not self.last_pos:
                 self.__pos_list.append(current_pos)
+                self.last_pos = current_pos
             if len(self.__pos_list) > 25:
                 self.__pos_list.pop(0)
 
@@ -275,6 +278,7 @@ class AS_Object():
         high_val = val_list[0]
         low_val = val_list[-1]
         delta = high_val - low_val
+        #print_to_ui(f"{high_val}:{low_val} - {delta}") #uncomment to see the high, low, and delta value before it is added to the position list
         self.__pos_list = [self.__pos_list.pop()]
         return round(delta, 3)
     
