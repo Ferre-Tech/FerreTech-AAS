@@ -217,7 +217,9 @@ async def arousalloop(dispatcher):
 
     if av_config == None:
         vr_bits.id = ""
-    
+
+    #try to clear all the OSC mappings to avoid doubled messaging
+    vr_bits.clear_mapping()
     vr_bits = config_bits(vr_bits, load_config(av_config))
     
     while True: #Program Async Main
@@ -231,7 +233,7 @@ async def arousalloop(dispatcher):
                     continue
                 if time.time() > start_time + 0.1:
                     change = change_arousal(zone_obj, vr_bits.arousal_increase)
-                    if change > 0.0005:
+                    if change > 0.005:
                             vr_bits.arousal += change
                             vr_bits.last_touch = time.time()
                     #If not touched, remove stale values (to better track the change since last check)
@@ -283,6 +285,7 @@ async def arousalloop(dispatcher):
                             file.close
                             break
                 if av_config != None:
+                    vr_bits.clear_mapping()
                     vr_bits = config_bits(vr_bits, load_config(av_config))
                 else:
                     vr_bits.id = ""
