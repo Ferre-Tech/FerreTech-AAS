@@ -16,7 +16,7 @@ from Resources.config_tool import config_tool
 from pythonoscquery.shared.osc_address_space import OSCAddressSpace
 from pythonoscquery.shared.osc_path_node import OSCPathNode
 from pythonoscquery.shared.osc_access import OSCAccess
-from pythonoscquery.osc_query_service import OSCQueryService
+from Resources.pythonoscquery.osc_query_service_async import OSCQueryServiceAsync
 from pythonoscquery.osc_query_browser import OSCQueryBrowser
 from pythonoscquery.osc_query_client import OSCQueryClient
 from pythonoscquery.pythonosc_callback_wrapper import map_node
@@ -207,17 +207,22 @@ def generic_callback(address: str, *args, **kwargs):
 async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace):
     
     #Make a default class to track the change of bit state
-    vr_bits = AS_Config("None", dispatcher)
+    vr_bits = AS_Config("None", dispatcher, osc_address_space)
     start_time = time.time()
-    vrchat:OSCQueryClient
+    vrchat:OSCQueryClient = None
     first_load()
     #Hold in loop until bit value assigned
-
+    
+    vrchat = discover_servers()
     while vr_bits.id == "":
-        vrchat = await discover_servers()
-        await asyncio.sleep(1.0)
+        while vrchat == None:
+            await asyncio.sleep(1.0)
 
-        vrc_node = vrchat.query_node("/avatar/") #Query VRC for current avatar ID
+        try:
+            vrc_node = vrchat.query_node("/avatar/") #Query VRC for current avatar ID
+        except:
+            if DEBUG is True:
+                print("No valid node yet")
         if vrc_node:
             map_node(vrc_node, dispatcher, generic_callback, address_space=osc_address_space)
             vr_bits.id = osc_address_space.find_node("/avatar/id").value
@@ -317,7 +322,7 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace):
 
 #OSCQuery server discovery
 #Searches specifically for VRC and returns it as a client for further use
-async def discover_servers() -> OSCQueryClient:
+def discover_servers() -> OSCQueryClient:
     browser = OSCQueryBrowser()
     time.sleep(1)  # Wait for discovery
 
@@ -377,19 +382,20 @@ async def main():
 
     oscqs = None
     while oscqs is None:
-        #try: #Try to make an OSCQuery server with the random ports; try again with new ports if it doesn't work
-        oscqs = OSCQueryService(
-            osc_address_space, "FerreTech-AAS", serverPort, oscPort, serverIp
-        )
-        oscqs.start()
-        server = AsyncIOOSCUDPServer((serverIp, oscPort), dispatcher, asyncio.get_event_loop())
-        transport, protocol = await server.create_serve_endpoint()
-        #except:
-        if DEBUG is True:
+        try: #Try to make an OSCQuery server with the random ports; try again with new ports if it doesn't work
+            oscqs = OSCQueryServiceAsync(
+                osc_address_space, "FerreTech-AAS", serverPort, oscPort, serverIp
+            )
+            oscqs.start()
+            server = AsyncIOOSCUDPServer((serverIp, oscPort), dispatcher, asyncio.get_event_loop())
+            transport, protocol = await server.create_serve_endpoint()
+        except OSError as e:
+            #if DEBUG is True:
+            print(e)
             print(f"Ports {serverPort}:{oscPort} held, trying again")
-        serverPort = randint(14000, 20000)
-        oscPort = serverPort + 10
-        oscqs = None
+            serverPort = randint(14000, 20000)
+            oscPort = serverPort + 10
+            oscqs = None
     set_ui_header(UI_HEADER_TEMPLATE.format(VERSION, oscPort, serverPort))
     redraw_ui()
 

@@ -78,11 +78,12 @@ class AS_Config:
         self.min_val = 0
         self.osc_address_space = osc_address_space
         self.node = osc_address_space.find_node(f"/avatar/parameters/arousalsys/")
-        map_node(self.node.find_subnode("activate"), self.dispatcher, self.activate_callback)#mapping for activate value change
-        map_node(self.node.find_subnode("reset"), self.dispatcher, self.reset_callback) #mapping for reset value change
-        map_node(self.node.find_subnode("min_val"), self.dispatcher, self.set_min_val) #mapping for min value change
-        map_node(self.node.find_subnode("reload"), self.dispatcher, self.reload_callback) #mapping for reload value change
-        map_node(osc_address_space.find_subnode("/avatar/change"), self.dispatcher, self.id_select_callback) #mapping for avatar ID change
+        if self.node != None:
+            map_node(self.node.find_subnode("activate"), self.dispatcher, self.activate_callback)#mapping for activate value change
+            map_node(self.node.find_subnode("reset"), self.dispatcher, self.reset_callback) #mapping for reset value change
+            map_node(self.node.find_subnode("min_val"), self.dispatcher, self.set_min_val) #mapping for min value change
+            map_node(self.node.find_subnode("reload"), self.dispatcher, self.reload_callback) #mapping for reload value change
+            map_node(osc_address_space.find_subnode("/avatar/change"), self.dispatcher, self.id_select_callback) #mapping for avatar ID change
 
     def __repr__(self):
         return f"Bits({self.name=}, {self.dispatcher=}, {self.__map_dict=}"
