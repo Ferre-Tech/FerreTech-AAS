@@ -84,6 +84,7 @@ def config_bits(bits_select, config, vrchat:OSCQueryClient, osc_address_space:OS
     new_bits = AS_Config(
         name, 
         bits_select.dispatcher, 
+        osc_address_space,
         arousal_messages, 
         split_param_start, 
         multi_message,
@@ -159,9 +160,9 @@ def config_bits(bits_select, config, vrchat:OSCQueryClient, osc_address_space:OS
                 case callback.RING.value: #For now, rings are always on
                     new_touch.type = "Ring"
 
-            new_touch.dispatch_add(f"{item}/*", 15)
+            #new_touch.dispatch_add(f"{item}/*", 15)
             print_to_ui(f"Added {new_touch.name} as {new_touch.type} with toggle ID: {i}")
-            new_touch.dispatch_add(f"/avatar/parameters/arousalsys/toggle/{i}", 99) #Add the toggle listener
+            #new_touch.dispatch_add(f"/avatar/parameters/arousalsys/toggle/{i}", 99) #Add the toggle listener
 
             new_bits.zone_dict[name] = new_touch
             i += 1
@@ -170,11 +171,14 @@ def config_bits(bits_select, config, vrchat:OSCQueryClient, osc_address_space:OS
     new_bits.active = bits_select.active
     new_bits.changed = False
 
+    """
     for item in bits_select.zone_dict:
         bits_select.zone_dict[item].clear_mapping()
         bits_select.zone_dict[item] = None
     bits_select.clear_mapping()
+    """
     del bits_select
+
     return new_bits
 
 def first_load() -> bool:
@@ -234,7 +238,7 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace):
 
     #try to clear all the OSC mappings to avoid doubled messaging
     #vr_bits.clear_mapping()
-    vr_bits = config_bits(vr_bits, load_config(av_config), vrchat)
+    vr_bits = config_bits(vr_bits, load_config(av_config), vrchat, osc_address_space)
     
     while True: #Program Async Main
         if vr_bits.active is True and vr_bits.changed is False:
@@ -320,7 +324,7 @@ async def discover_servers() -> OSCQueryClient:
     for service_info in browser.get_discovered_oscquery():
         client = OSCQueryClient(service_info)
         host_info = client.get_host_info()
-        if host_info.name is "VRChat":
+        if host_info.name == "VRChat":
             print_to_ui(f"Found OSC Host: {host_info.name} with ip {host_info.osc_ip}:{host_info.osc_port}")
             return client   
 
@@ -373,19 +377,19 @@ async def main():
 
     oscqs = None
     while oscqs is None:
-        try: #Try to make an OSCQuery server with the random ports; try again with new ports if it doesn't work
-            oscqs = OSCQueryService(
-                osc_address_space, "FerreTech-AAS", serverPort, oscPort, serverIp
-            )
-            oscqs.start()
-            server = AsyncIOOSCUDPServer((serverIp, oscPort), dispatcher, asyncio.get_event_loop())
-            transport, protocol = await server.create_serve_endpoint()
-        except:
-                if DEBUG is True:
-                    print(f"Ports {serverPort}:{oscPort} held, trying again")
-                serverPort = randint(14000, 20000)
-                oscPort = serverPort + 10
-                oscqs = None
+        #try: #Try to make an OSCQuery server with the random ports; try again with new ports if it doesn't work
+        oscqs = OSCQueryService(
+            osc_address_space, "FerreTech-AAS", serverPort, oscPort, serverIp
+        )
+        oscqs.start()
+        server = AsyncIOOSCUDPServer((serverIp, oscPort), dispatcher, asyncio.get_event_loop())
+        transport, protocol = await server.create_serve_endpoint()
+        #except:
+        if DEBUG is True:
+            print(f"Ports {serverPort}:{oscPort} held, trying again")
+        serverPort = randint(14000, 20000)
+        oscPort = serverPort + 10
+        oscqs = None
     set_ui_header(UI_HEADER_TEMPLATE.format(VERSION, oscPort, serverPort))
     redraw_ui()
 

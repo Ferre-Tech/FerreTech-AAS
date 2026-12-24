@@ -172,7 +172,7 @@ def parse_config_file(avatar_config:dict, id:str, filepath:str) -> bool:
                 msg = msg.split("/")
                 msg_name = msg[-2]
 
-                if msg_name not in msg_dict and msg_name != "Version": #If parameter not yet in the dict, add it
+                if msg_name not in msg_dict and msg_name != "Version" and msg[-3] == "OGB": #If parameter not yet in the dict, add it
                     msg = osc_msg[name]
                     msg = msg.split("/")
                     name = msg[-2]

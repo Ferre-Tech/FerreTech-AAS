@@ -76,10 +76,13 @@ class AS_Config:
         self.changed = False
         self.zone_dict: dict = {}
         self.min_val = 0
+        self.osc_address_space = osc_address_space
         self.node = osc_address_space.find_node(f"/avatar/parameters/arousalsys/")
         map_node(self.node.find_subnode("activate"), self.dispatcher, self.activate_callback)#mapping for activate value change
         map_node(self.node.find_subnode("reset"), self.dispatcher, self.reset_callback) #mapping for reset value change
-        map_node(osc_address_space.find_subnode("/avatar/id"), self.dispatcher, self.id_select_callback) #mapping for avatar ID change
+        map_node(self.node.find_subnode("min_val"), self.dispatcher, self.set_min_val) #mapping for min value change
+        map_node(self.node.find_subnode("reload"), self.dispatcher, self.reload_callback) #mapping for reload value change
+        map_node(osc_address_space.find_subnode("/avatar/change"), self.dispatcher, self.id_select_callback) #mapping for avatar ID change
 
     def __repr__(self):
         return f"Bits({self.name=}, {self.dispatcher=}, {self.__map_dict=}"
@@ -97,7 +100,7 @@ class AS_Config:
     
     #Bit config select callback
     def id_select_callback(self, address: str, x: str) -> None:
-        self.id = self.osc_address
+        self.id = self.osc_address_space.find_node("/avatar/id").value
         self.changed = True
 
     #Reset arousal and all toggles
@@ -106,7 +109,9 @@ class AS_Config:
         self.pre[1] = False
         self.throb[1] = False
         self.sps[1] = False
-        
+        self.osc_address_space.find_node(self.get_message("pre")).value = False
+        self.osc_address_space.find_node(self.get_message("sps")).value = False
+        self.osc_address_space.find_node(self.get_message("throb")).value = False
         #self.send_message(self.get_message("pre"), False)
         #self.send_message(self.get_message("sps"), False)
         #self.send_message(self.get_message("throb"), False)
@@ -121,6 +126,7 @@ class AS_Config:
         if (self.arousal < self.min_val):
             self.arousal = self.min_val
 
+    """
     #Add dispatcher OSC message mapping
     def dispatch_add(self, oscmsg: str, callback_id: int):
         if DEBUG is True:
@@ -130,7 +136,8 @@ class AS_Config:
         
         print_to_ui(f"Adding OSC listener for {oscmsg}")
         self.__map_dict[oscmsg] = self.dispatcher.map(oscmsg, self.get_handler(callback_id))
-    
+    """
+    """
     #Default callbacks all configs will use
     def dispatch_init_config(self):
         self.dispatch_add("/avatar/parameters/arousalsys/activate", callback.ACTIVATE)
@@ -139,9 +146,9 @@ class AS_Config:
         self.dispatch_add("/avatar/parameters/arousalsys/min_val", 99)
         self.dispatch_add("/avatar/parameters/arousalsys/reload", 100)
         clear_ui()
-
+    """
     #OSC Helper functions
-
+    """
     #Because OSC handlers aren't hashable, make a get for each for use within unmap function
     def get_handler(self, handler_id:int):
         match handler_id:
@@ -157,7 +164,7 @@ class AS_Config:
                 return self.reload_callback
             case _:
                 raise Exception("No valid handler ID supplied")
-    
+    """
     def clear_mapping(self):
         #Clears all mappings on the dispatcher for this object. Handlers are associated in __map_dict
         for mapping in self.__map_dict:
@@ -181,13 +188,13 @@ class AS_Config:
         
         if self.arousal < 1.5 and self.pre[1] is True:
             self.pre[1] = False
-            self.send_message(self.get_message("pre"), False)
+            self.osc_address_space.find_node(self.get_message("pre")).value = False
         if self.arousal < 1.5 and self.throb[1] is True:
             self.throb[1] = False
-            self.send_message(self.get_message("throb"), False)
+            self.osc_address_space.find_node(self.get_message("throb")).value =  False
         if self.arousal < 0.8 and self.sps[1] is True:
             self.sps[1] = False
-            self.send_message(self.get_message("sps"), False)
+            self.osc_address_space.find_node(self.get_message("sps")).value = False
 
         if self.arousal < 0.005 and self.arousal >= 0.0: #reset everything
             self.pre[1] = False
@@ -196,8 +203,8 @@ class AS_Config:
             self.arousal = 0.0
             redraw_ui()
 
-    def send_message(self, msg: str, val: any):
-        self._client.send_message(msg, val)
+    #def send_message(self, msg: str, val: any):
+    #    self._client.send_message(msg, val)
 
     def send_arousal(self):
         arsl = self.arousal
@@ -207,14 +214,14 @@ class AS_Config:
             if DEBUG is True:
                 print(f"{self.get_message(self.__arousal_messages[0])}, {self.arousal}")
             if self.arousal < self.__start_val:
-                self.send_message(self.get_message(self.__arousal_messages[0]), arsl)
+                self.osc_address_space.find_node(self.get_message(self.__arousal_messages[0])).value = arsl
             elif self.arousal > self.__start_val:
-                self.send_message(self.get_message(self.__arousal_messages[0]), arsl)
+                self.osc_address_space.find_node(self.get_message(self.__arousal_messages[0])).value = arsl
                 sec_val = float(self.arousal) - float(self.__start_val)
-                self.send_message(self.get_message(self.__arousal_messages[1]), sec_val)
+                self.osc_address_space.find_node(self.get_message(self.__arousal_messages[1])).value = sec_val
         else:
             for message in self.__arousal_messages:
-                self.send_message(self.get_message(message), arsl)
+                self.osc_address_space.find_node(self.get_message(message)).value = arsl
 
 #Object to hold each Touch zone, plug, or socket defined in the config file
 class AS_Object():
