@@ -45,6 +45,7 @@ class AS_Config:
     def __init__(self, 
                 name: str, 
                 dispatcher: Dispatcher, 
+                vrc_node: OSCPathNode,
                 osc_address_space: OSCAddressSpace,
                 arousal_messages: list = [], 
                 split_param_start: float = 1.0, 
@@ -76,14 +77,15 @@ class AS_Config:
         self.changed = False
         self.zone_dict: dict = {}
         self.min_val = 0
+        self.vrc_node = vrc_node
         self.osc_address_space = osc_address_space
-        self.node = osc_address_space.find_node(f"/avatar/parameters/arousalsys/")
-        if self.node != None:
-            map_node(self.node.find_subnode("activate"), self.dispatcher, self.activate_callback)#mapping for activate value change
-            map_node(self.node.find_subnode("reset"), self.dispatcher, self.reset_callback) #mapping for reset value change
-            map_node(self.node.find_subnode("min_val"), self.dispatcher, self.set_min_val) #mapping for min value change
-            map_node(self.node.find_subnode("reload"), self.dispatcher, self.reload_callback) #mapping for reload value change
-            map_node(osc_address_space.find_subnode("/avatar/change"), self.dispatcher, self.id_select_callback) #mapping for avatar ID change
+        if self.vrc_node:
+            self.node = vrc_node.find_subnode(f"/avatar/parameters/arousalsys")
+            map_node(self.node.find_subnode("/avatar/parameters/arousalsys/activate"), self.dispatcher, self.activate_callback)#mapping for activate value change
+            map_node(self.node.find_subnode("/avatar/parameters/arousalsys/reset"), self.dispatcher, self.reset_callback) #mapping for reset value change
+            map_node(self.node.find_subnode("/avatar/parameters/arousalsys/min_val"), self.dispatcher, self.set_min_val) #mapping for min value change
+            map_node(self.node.find_subnode("/avatar/parameters/arousalsys/reload"), self.dispatcher, self.reload_callback) #mapping for reload value change
+            map_node(vrc_node.find_subnode("/avatar/change"), self.dispatcher, self.id_select_callback) #mapping for avatar ID change
 
     def __repr__(self):
         return f"Bits({self.name=}, {self.dispatcher=}, {self.__map_dict=}"
@@ -226,7 +228,7 @@ class AS_Config:
 
 #Object to hold each Touch zone, plug, or socket defined in the config file
 class AS_Object():
-    def __init__(self, name: str, dispatcher: Dispatcher, message_preamble: str, osc_address_space: OSCAddressSpace, type: callback = None, multiplier = 0.1, id = -1):
+    def __init__(self, name: str, dispatcher: Dispatcher, vrc_node: OSCPathNode, message_preamble: str, osc_address_space: OSCAddressSpace, type: callback = None, multiplier = 0.1, id = -1):
         self.enabled: bool = True
         self.id: int = int(id)
         self.name: str = name
@@ -239,9 +241,16 @@ class AS_Object():
         #self.__message_preamble: str = message_preamble
 
         #Create nodes and mapping in the OSC Address space for use with OSCQuery
-        self.node = osc_address_space.find_node(f"{message_preamble}{self.name}")
-        map_node(self.node, self.dispatcher, self.filter_callback, osc_address_space)
-        map_node(osc_address_space.find_node(f"/avatar/parameters/arousalsys/toggle/{self.id}"), self.dispatcher, self.toggle_callback, osc_address_space)
+        self.node = vrc_node.find_subnode(f"{message_preamble}{self.name}")
+        if self.node != None:
+            map_node(self.node, self.dispatcher, self.filter_callback, osc_address_space)
+            self.toggle_node = OSCPathNode (
+                f"/avatar/parameters/arousalsys/toggle/{self.id}",
+                OSCAccess.READWRITE_VALUE,
+                False,
+                f"Disables {self.name} for arousal gain in the system"
+            )
+            map_node(self.toggle_node, self.dispatcher, self.toggle_callback, osc_address_space)
 
     def __repr__(self):
         return f"{self.name}: {self.type=}, {self.dispatcher=}, {self.__map_dict=}"

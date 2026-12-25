@@ -4,11 +4,11 @@ import logging
 import threading
 import urllib
 import asyncio
+
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv4Address, IPv6Address
 
 from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
-#from zeroconf import ServiceInfo, Zeroconf
 
 from pythonoscquery.shared.osc_access import OSCAccess
 from pythonoscquery.shared.osc_address_space import OSCAddressSpace
@@ -47,6 +47,7 @@ class OSCQueryServiceAsync:
         self.osc_ip = ipaddress.ip_address(osc_ip)
         self.zeroconf = None
         self.http_server = None
+        self.websock = None
 
         self.host_info = OSCHostInfo(
             server_name,
@@ -67,7 +68,7 @@ class OSCQueryServiceAsync:
 
         atexit.register(cleanup)
 
-    def start(self):
+    async def start(self):
         if not self.http_server:
             self.http_server = OSCQueryHTTPServer(
                 self._address_space,
@@ -80,13 +81,13 @@ class OSCQueryServiceAsync:
             logger.info(
                 f"Service started as {self.server_name} on {self.osc_ip}:{self.http_port}"
             )
-
         if not self.zeroconf:
             self.zeroconf = AsyncZeroconf(interfaces=[str(self.osc_ip)])
-            self._advertise_osc_query_service(self.zeroconf)
-            self._advertise_osc_service(self.zeroconf)
+            await self._advertise_osc_query_service(self.zeroconf)
+            await self._advertise_osc_service(self.zeroconf)
+        
 
-    def stop(self):
+    async def stop(self):
         if self.http_server:
             logger.debug("Stopping HTTP server")
             self.http_server.shutdown()
@@ -94,11 +95,11 @@ class OSCQueryServiceAsync:
 
         if self.zeroconf:
             logger.debug("Unregistering zeroconf services")
-            self.zeroconf.async_unregister_all_services()
-            self.zeroconf.async_close()
+            await self.zeroconf.async_unregister_all_services()
+            await self.zeroconf.async_close()
             self.zeroconf = None
 
-    def _advertise_osc_query_service(self, zeroconf: AsyncZeroconf):
+    async def _advertise_osc_query_service(self, zeroconf: AsyncZeroconf):
         oscqs_desc = {"txtvers": 1}
         oscqs_info = AsyncServiceInfo(
             "_oscjson._tcp.local.",
@@ -110,13 +111,12 @@ class OSCQueryServiceAsync:
             "%s.oscjson.local." % self.server_name,
             parsed_addresses=[str(self.osc_ip)],
         )
-        zeroconf.async_register_service(oscqs_info)
-
+        await zeroconf.async_register_service(oscqs_info)
         logger.info(
             f"Advertising osc query service as {self.server_name} on {self.osc_ip}:{self.http_port}"
         )
 
-    def _advertise_osc_service(self, zeroconf: AsyncZeroconf):
+    async def _advertise_osc_service(self, zeroconf: AsyncZeroconf):
         osc_desc = {"txtvers": 1}
         osc_info = AsyncServiceInfo(
             "_osc._udp.local.",
@@ -129,11 +129,10 @@ class OSCQueryServiceAsync:
             parsed_addresses=[str(self.osc_ip)],
         )
 
-        zeroconf.async_register_service(osc_info)
+        await zeroconf.async_register_service(osc_info)
         logger.info(
             f"Advertising osc service as {self.server_name} on {self.osc_ip}:{self.osc_port}"
         )
-
 
 class OSCQueryHTTPServer(ThreadingHTTPServer):
     def __init__(
