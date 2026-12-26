@@ -72,12 +72,13 @@ class AS_Config:
         self.last_touch = float("-inf")
         self.dispatcher: Dispatcher = dispatcher
         self.__split_arousal_val = split_arousal_vals
+        self.vrc_host: OSCHostInfo = vrc_host
         if vrc_host:
             self._client = udp_client.SimpleUDPClient(vrc_host.osc_ip, vrc_host.osc_port)
         self.change = 0
         self.changed = False
         self.zone_dict: dict = {}
-        self.min_val = 0
+        self.min_val: float = 0.0
         self.vrc_node = vrc_node
         self.osc_address_space = osc_address_space
         if self.vrc_node:
@@ -100,7 +101,6 @@ class AS_Config:
             print_to_ui("Arousal System activated")
         if activate is not True:
             print_to_ui("Arousal System deactivated")
-        self.active = self.vrc_node.find_subnode("/avatar/parameters/arousalsys/activate").value
     
     #Bit config select callback
     def id_select_callback(self, address: str, x: str) -> None:
@@ -113,12 +113,9 @@ class AS_Config:
         self.pre[1] = False
         self.throb[1] = False
         self.sps[1] = False
-        #self.node.find_subnode(self.get_message("pre")).value = False
-        #self.node.find_subnode(self.get_message("sps")).value = False
-        #self.node.find_subnode(self.get_message("throb")).value = False
-        self.send_message(self.node.find_subnode(self.get_message("pre")).full_path, False)
-        self.send_message(self.node.find_subnode(self.get_message("sps")).full_path, False)
-        self.send_message(self.node.find_subnode(self.get_message("throb")).full_path, False)
+        self.send_message(self.get_message("pre"), False)
+        self.send_message(self.get_message("sps"), False)
+        self.send_message(self.get_message("throb"), False)
 
     #Reload current config
     def reload_callback(self, address: str, x: bool) -> None:
@@ -136,7 +133,7 @@ class AS_Config:
     def get_message(self, parameter: str):
         if DEBUG is True:
             print(f"Param: {parameter}, /avatar/parameters/{self.__parameters[parameter]}")
-        return f"{self.node.find_subnode(f"/avatar/parameters/{self.__parameters[parameter]}")}"
+        return f"/avatar/parameters/{self.__parameters[parameter]}"
 
     def flagging(self):
         if self.arousal > 0.005:
@@ -173,11 +170,11 @@ class AS_Config:
             if self.arousal > self.__start_val:
                 sec_val = float(self.arousal) - float(self.__start_val)
                 self.node.find_subnode(self.get_message(self.__arousal_messages[1])).value = sec_val
-            self.send_message(self.__arousal_messages[0], arsl)
-            self.send_message(self.__arousal_messages[1], sec_val)
+            self.send_message(self.get_message(self.__arousal_messages[0]), arsl)
+            self.send_message(self.get_message(self.__arousal_messages[1]), sec_val)
         else: #if Split values aren't being used, just send the same value to both
             for message in self.__arousal_messages:
-                self.send_message(message, arsl)
+                self.send_message(self.get_message(message), arsl)
 
 #Object to hold each Touch zone, plug, or socket defined in the config file
 class AS_Object():
