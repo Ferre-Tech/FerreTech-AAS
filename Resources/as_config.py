@@ -201,7 +201,7 @@ class AS_Object():
                 False,
                 f"Disables {self.name} for arousal gain in the system"
             )
-            map_node(self.toggle_node, self.dispatcher, self.toggle_callback, osc_address_space)
+            map_node(vrc_node.find_subnode(f"/avatar/parameters/arousalsys/toggle/{self.id}"), self.dispatcher, self.toggle_callback, osc_address_space)
 
     def __repr__(self):
         return f"{self.name}: {self.type=}, {self.dispatcher=}, {self.__map_dict=}"

@@ -198,6 +198,16 @@ def generic_callback(address: str, *args, **kwargs):
     if DEBUG is True:
         print_to_ui(f"Generic handler called {address} and {args}")
 
+async def get_values(vrc_node: OSCPathNode, vr_bits: AS_Config):
+    node:OSCPathNode = vrc_node.find_subnode("/avatar/parameters/arousalsys")
+    vr_bits.active = node.find_subnode("/avatar/parameters/arousalsys/activate").value
+    vr_bits.reset_callback("", node.find_subnode("/avatar/parameters/arousalsys/reset").value)
+    vr_bits.min_val = node.find_subnode("/avatar/parameters/arousalsys/min_val").value
+    vr_bits.changed = node.find_subnode("/avatar/parameters/arousalsys/reload").value
+    for item in vr_bits.zone_dict:
+        item.enabled = node.find_subnode(f"/avatar/parameters/arousalsys/toggle/{item.id}")
+
+
 #Main async loop
 async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, oscqs: OSCQueryBrowser):
     
@@ -225,7 +235,7 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
     while vr_bits.id == "":
         try:
             vrc_node: OSCPathNode = vrchat.query_node("/avatar") #Query VRC for current avatar ID
-            print_to_ui(vrc_node.full_path)
+            #print_to_ui(vrc_node.full_path)
         except:
             if DEBUG is True:
                 print("No valid node yet")
@@ -248,10 +258,15 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
     if av_config == None:
         vr_bits.id = ""
 
+    #make a loop to constantly poll VRChat for the avatar values as websockets don't presently work
+    await get_values(vrc_node)
+
     vr_bits = config_bits(vr_bits, load_config(av_config), vrchat, osc_address_space)
     
     while True: #Program Async Main
         if vr_bits.active is True and vr_bits.changed is False:
+            #Update all values from VRChat per loop. Holdover until websockets get implemented in OSCQuery (given the age of the last commit, might be a while)
+            await get_values(vrc_node, vr_bits)
 
             #For each defined plug/socket/touchzone check its delta change and return its multiplier
             # Tested with time smoothing and the await seems to be good enough for smooth changes
@@ -301,6 +316,7 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
             list_configs(os.path.join(filepath, "Avatars"))
 
             while vr_bits.id == "":
+                vr_bits.id = vrc_node.find_subnode('/avatar/change').value
                 await asyncio.sleep(1)
             
             #Make a new class with updated messaging if the file exists and has OSCGB messages
@@ -322,7 +338,7 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
                 list_configs(os.path.join(filepath, "Avatars"))
 
             
-        await asyncio.sleep(0.05) #Sleep to allow OSC to listen for updates 
+        await asyncio.sleep(0.01) #Sleep to allow OSC to listen for updates 
 
 #Main OSC Async loop - Listens in between main loop runs
 #Create the dispatcher for OSC messages and hand it off to the async loop
