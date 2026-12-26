@@ -8,6 +8,7 @@ from Resources.constants import callback, DEBUG
 from pythonoscquery.shared.osc_address_space import OSCAddressSpace
 from pythonoscquery.shared.osc_path_node import OSCPathNode
 from pythonoscquery.shared.osc_access import OSCAccess
+from pythonoscquery.shared.osc_host_info import OSCHostInfo
 from pythonoscquery.pythonosc_callback_wrapper import map_node
 
 #Checks for a change in depth of 5% or more.
@@ -53,6 +54,7 @@ class AS_Config:
                 base_arousal_increase: float = 0.05,
                 arousal_decay: float = 0.001,
                 arousal_timeout: list = [45,90],
+                vrc_host: OSCHostInfo = None,
                 ):
         self.name = name
         self.id = ""
@@ -64,15 +66,14 @@ class AS_Config:
         self.arousal_increase: float = float(base_arousal_increase)
         self.arousal_decay: float = float(arousal_decay)
         self.timeout:list = arousal_timeout
-        self.pre: list = [1.5, False]
-        self.sps: list = [0.8, False]
-        self.throb: list = [1.5, False]
+        self.pre: tuple = [1.5, False]
+        self.sps: tuple = [0.8, False]
+        self.throb: tuple = [1.5, False]
         self.last_touch = float("-inf")
-        #self.__map_dict: dict = {} #Holds OSC Message mappings for use with the server unmap function
         self.dispatcher: Dispatcher = dispatcher
-        #self.dispatch_init_config()
         self.__split_arousal_val = split_arousal_vals
-        #self._client = udp_client.SimpleUDPClient(vrcIp, vrcPort)
+        if vrc_host:
+            self._client = udp_client.SimpleUDPClient(vrc_host.osc_ip, vrc_host.osc_port)
         self.change = 0
         self.changed = False
         self.zone_dict: dict = {}
@@ -99,11 +100,11 @@ class AS_Config:
             print_to_ui("Arousal System activated")
         if activate is not True:
             print_to_ui("Arousal System deactivated")
-        self.active = self.node.find_subnode("activate").value
+        self.active = self.vrc_node.find_subnode("/avatar/parameters/arousalsys/activate").value
     
     #Bit config select callback
     def id_select_callback(self, address: str, x: str) -> None:
-        self.id = self.osc_address_space.find_node("/avatar/id").value
+        self.id = self.vrc_node.find_subnode("/avatar/changed").value
         self.changed = True
 
     #Reset arousal and all toggles
@@ -112,12 +113,12 @@ class AS_Config:
         self.pre[1] = False
         self.throb[1] = False
         self.sps[1] = False
-        self.osc_address_space.find_node(self.get_message("pre")).value = False
-        self.osc_address_space.find_node(self.get_message("sps")).value = False
-        self.osc_address_space.find_node(self.get_message("throb")).value = False
-        #self.send_message(self.get_message("pre"), False)
-        #self.send_message(self.get_message("sps"), False)
-        #self.send_message(self.get_message("throb"), False)
+        #self.node.find_subnode(self.get_message("pre")).value = False
+        #self.node.find_subnode(self.get_message("sps")).value = False
+        #self.node.find_subnode(self.get_message("throb")).value = False
+        self.send_message(self.node.find_subnode(self.get_message("pre")).full_path, False)
+        self.send_message(self.node.find_subnode(self.get_message("sps")).full_path, False)
+        self.send_message(self.node.find_subnode(self.get_message("throb")).full_path, False)
 
     #Reload current config
     def reload_callback(self, address: str, x: bool) -> None:
@@ -128,62 +129,14 @@ class AS_Config:
         self.min_val = x
         if (self.arousal < self.min_val):
             self.arousal = self.min_val
-
-    """
-    #Add dispatcher OSC message mapping
-    def dispatch_add(self, oscmsg: str, callback_id: int):
-        if DEBUG is True:
-            print(f"{oscmsg}:{callback_id}")
-        if callback_id == 0:
-            raise Exception("No valid callback supplied")
-        
-        print_to_ui(f"Adding OSC listener for {oscmsg}")
-        self.__map_dict[oscmsg] = self.dispatcher.map(oscmsg, self.get_handler(callback_id))
-    """
-    """
-    #Default callbacks all configs will use
-    def dispatch_init_config(self):
-        self.dispatch_add("/avatar/parameters/arousalsys/activate", callback.ACTIVATE)
-        self.dispatch_add("/avatar/change", callback.ID)
-        self.dispatch_add("/avatar/parameters/arousalsys/reset", 98)
-        self.dispatch_add("/avatar/parameters/arousalsys/min_val", 99)
-        self.dispatch_add("/avatar/parameters/arousalsys/reload", 100)
-        clear_ui()
-    """
-    #OSC Helper functions
-    """
-    #Because OSC handlers aren't hashable, make a get for each for use within unmap function
-    def get_handler(self, handler_id:int):
-        match handler_id:
-            case callback.ACTIVATE:
-                return self.activate_callback
-            case callback.ID:
-                return self.id_select_callback
-            case 98:
-                return self.reset_callback
-            case 99:
-                return self.set_min_val
-            case 100:
-                return self.reload_callback
-            case _:
-                raise Exception("No valid handler ID supplied")
-    """
-    def clear_mapping(self):
-        #Clears all mappings on the dispatcher for this object. Handlers are associated in __map_dict
-        for mapping in self.__map_dict:
-            try:
-                self.dispatcher.unmap(mapping, self.__map_dict[mapping])
-            except ValueError:
-                if DEBUG == True:
-                    print(f"No mapping found for {mapping}, {self.__map_dict[mapping]}")
     
     def add_parameter(self, param_key: int, param: str):
         self.__parameters[param_key] = param
 
     def get_message(self, parameter: str):
         if DEBUG is True:
-            print(f"Param: {parameter}, {self.__message_preamble}{self.__parameters[parameter]}")
-        return f"{self.__message_preamble}{self.__parameters[parameter]}"
+            print(f"Param: {parameter}, /avatar/parameters/{self.__parameters[parameter]}")
+        return f"{self.node.find_subnode(f"/avatar/parameters/{self.__parameters[parameter]}")}"
 
     def flagging(self):
         if self.arousal > 0.005:
@@ -206,25 +159,25 @@ class AS_Config:
             self.arousal = 0.0
             redraw_ui()
 
-    #def send_message(self, msg: str, val: any):
-    #    self._client.send_message(msg, val)
+    def send_message(self, msg: str, val: any):
+        self._client.send_message(msg, val)
 
     def send_arousal(self):
         arsl = self.arousal
         if arsl > 1.0: #To prevent value overrun on some menus, just set the value to 1 and use it for some messages
             arsl = 1.0
         if self.__split_arousal_val is True:
+            sec_val = 0.0
             if DEBUG is True:
                 print(f"{self.get_message(self.__arousal_messages[0])}, {self.arousal}")
-            if self.arousal < self.__start_val:
-                self.osc_address_space.find_node(self.get_message(self.__arousal_messages[0])).value = arsl
-            elif self.arousal > self.__start_val:
-                self.osc_address_space.find_node(self.get_message(self.__arousal_messages[0])).value = arsl
+            if self.arousal > self.__start_val:
                 sec_val = float(self.arousal) - float(self.__start_val)
-                self.osc_address_space.find_node(self.get_message(self.__arousal_messages[1])).value = sec_val
-        else:
+                self.node.find_subnode(self.get_message(self.__arousal_messages[1])).value = sec_val
+            self.send_message(self.__arousal_messages[0], arsl)
+            self.send_message(self.__arousal_messages[1], sec_val)
+        else: #if Split values aren't being used, just send the same value to both
             for message in self.__arousal_messages:
-                self.osc_address_space.find_node(self.get_message(message)).value = arsl
+                self.send_message(message, arsl)
 
 #Object to hold each Touch zone, plug, or socket defined in the config file
 class AS_Object():
@@ -237,8 +190,6 @@ class AS_Object():
         self.__pos_list: list = []
         self.dispatcher: Dispatcher = dispatcher
         self.multiplier: float = multiplier
-        #self.__map_dict: dict = {}
-        #self.__message_preamble: str = message_preamble
 
         #Create nodes and mapping in the OSC Address space for use with OSCQuery
         self.node = vrc_node.find_subnode(f"{message_preamble}{self.name}")
@@ -260,7 +211,7 @@ class AS_Object():
         if len(args) < 1:
             return
         
-        if f"{self.__message_preamble}{self.name}/" not in address:
+        if f"{self.node.full_path}/" not in address:
             return
 
         elif ("TouchSelf" in address or 
@@ -283,20 +234,12 @@ class AS_Object():
 
     #Allows enabling and disabling specific SPS items via some extra setup in the avatar menu
     def toggle_callback(self, address:str, x:bool) -> None:
+        print(x)
         self.enabled = x
         if x is True:
             print_to_ui(f"Enabled {self.name}")
         else:
             print_to_ui(f"Disabled {self.name}")
-
-    def get_handler(self, handler_id: callback):
-        match handler_id:
-            case 15:
-                return self.filter_callback
-            case 99:
-                return self.toggle_callback
-            case _:
-                raise Exception("No valid handler ID supplied")
 
     #returns the delta change between the largest change in the list
     def __get_delta_vel(self) -> float:
@@ -314,28 +257,6 @@ class AS_Object():
     
     def get_arousal_val(self) -> float:
         return self.__get_delta_vel() * self.multiplier
-
-    """
-    def clear_mapping(self):
-        #Clears all mappings on the dispatcher for this object. Handlers are associated in __map_dict
-        for mapping in self.__map_dict:
-            try:
-                self.dispatcher.unmap(mapping, self.__map_dict[mapping])
-            except ValueError:
-                if DEBUG == True:
-                    print(f"No mapping found for {mapping}, {self.__map_dict[mapping]}")
-
-    #Add dispatcher OSC message mapping
-    def dispatch_add(self, oscmsg: str, callback_id: int):
-        if DEBUG is True:
-            print(f"{oscmsg}:{callback_id}")
-        if callback_id == 0:
-            raise Exception("No valid callback supplied")
-
-        if DEBUG is True:
-            print(f"Adding OSC listener for {oscmsg}")
-        self.__map_dict[oscmsg] = self.dispatcher.map(oscmsg, self.get_handler(callback_id))
-    """
 
     def get_pos_list_len(self) -> int:
         return len(self.__pos_list)

@@ -82,6 +82,7 @@ def config_bits(bits_select, config, vrchat:OSCQueryClient, osc_address_space:OS
         print(f"Arousal messages: {arousal_messages}")
 
     vrc_node = vrchat.query_node('/avatar')
+    vrc_host = vrchat.get_host_info()
     
     new_bits = AS_Config(
         name, 
@@ -94,6 +95,7 @@ def config_bits(bits_select, config, vrchat:OSCQueryClient, osc_address_space:OS
         base_arousal_increase=base_gain, 
         arousal_decay=decay, 
         arousal_timeout=timeout,
+        vrc_host=vrc_host,
         )
     #check each parameter for a valid value. Prior issues were had with users removing placeholder values
     if config['pre'] != "" or config['pre'] != None:
@@ -170,12 +172,6 @@ def config_bits(bits_select, config, vrchat:OSCQueryClient, osc_address_space:OS
     new_bits.active = bits_select.active
     new_bits.changed = False
 
-    """
-    for item in bits_select.zone_dict:
-        bits_select.zone_dict[item].clear_mapping()
-        bits_select.zone_dict[item] = None
-    bits_select.clear_mapping()
-    """
     del bits_select
 
     return new_bits
@@ -202,30 +198,13 @@ def generic_callback(address: str, *args, **kwargs):
     if DEBUG is True:
         print_to_ui(f"Generic handler called {address} and {args}")
 
-#OSCQuery server discovery
-#Searches specifically for VRC and returns it as a client for further use
-async def discover_servers() -> OSCQueryClient:
-    browser = OSCQueryBrowser()
-    client = None
-    vrc_connected = False
-    while not vrc_connected:
-        time.sleep(5)  # Wait for discovery
-        if browser:
-            for service_info in browser.get_discovered_oscquery():
-                client = OSCQueryClient(service_info)
-                host_info = client.get_host_info()
-                if "VRChat-Client" in host_info.name:
-                    print(f"Found OSC Host: {host_info.name} with ip {host_info.osc_ip}:{host_info.osc_port}")
-    del browser
-    return client
-
 #Main async loop
-async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace):
+async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, oscqs: OSCQueryBrowser):
     
     #Make a default class to track the change of bit state
     vr_bits = AS_Config("None", dispatcher, None, osc_address_space)
     start_time = time.time()
-    vrchat = None
+    vrchat: OSCQueryClient = None
     first_load()
     #Hold in loop until id value assigned
     browser = OSCQueryBrowser()
@@ -233,25 +212,26 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace):
         await asyncio.sleep(1.0)  # Wait for discovery
         if browser:
             for service_info in browser.get_discovered_oscquery():
+                if service_info is None:
+                    continue
                 client = OSCQueryClient(service_info)
                 host_info = client.get_host_info()
                 if "VRChat-Client" in host_info.name:
                     vrchat = client
-                    print(f"Found OSC Host: {host_info.name} with ip {host_info.osc_ip}:{host_info.osc_port}")
+                    print_to_ui(f"Found OSC Host: {host_info.name} with ip {host_info.osc_ip}:{host_info.osc_port}")
+                    await oscqs.stop()
     del browser
 
     while vr_bits.id == "":
         try:
-            vrc_node = vrchat.query_node('/avatar') #Query VRC for current avatar ID
+            vrc_node: OSCPathNode = vrchat.query_node("/avatar") #Query VRC for current avatar ID
+            print_to_ui(vrc_node.full_path)
         except:
             if DEBUG is True:
                 print("No valid node yet")
         if vrc_node:
-            #map_node(vrc_node, dispatcher, generic_callback, address_space=osc_address_space)
             node = vrc_node.find_subnode('/avatar/change')
             if node:
-                #print (node)
-                #print (node.value)
                 vr_bits.id = node.value[0]
         if config_tool(vr_bits.id) is False:
             vr_bits.id = ""
@@ -268,8 +248,6 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace):
     if av_config == None:
         vr_bits.id = ""
 
-    #try to clear all the OSC mappings to avoid doubled messaging
-    #vr_bits.clear_mapping()
     vr_bits = config_bits(vr_bits, load_config(av_config), vrchat, osc_address_space)
     
     while True: #Program Async Main
@@ -335,8 +313,7 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace):
                             file.close
                             break
                 if av_config != None:
-                    vr_bits.clear_mapping()
-                    vr_bits = config_bits(vr_bits, load_config(av_config))
+                    vr_bits = config_bits(vr_bits, load_config(av_config), vrchat, osc_address_space)
                 else:
                     vr_bits.id = ""
             else: #No file exists or file would have no messages. Ignoring and looping until next change
@@ -382,7 +359,7 @@ async def main():
             print(e)
             print("We tried, no file exists or something went wrong")
     
-    #try to assign a random port and check assign it
+    #assign a random port and check it
     serverPort = randint(14000, 20000)
     oscPort = serverPort + 10
     
@@ -395,12 +372,12 @@ async def main():
                 osc_address_space, "FerreTech-AAS", serverPort, oscPort, serverIp
             )
             await oscqs.start()
-            server = AsyncIOOSCUDPServer((serverIp, oscPort), dispatcher, asyncio.get_event_loop())
+            server_thread = asyncio.get_event_loop()
+            server = AsyncIOOSCUDPServer((serverIp, oscPort), dispatcher, server_thread)
             transport, protocol = await server.create_serve_endpoint()
-        except OSError as e:
-            #if DEBUG is True:
-            print(e)
-            print(f"Ports {serverPort}:{oscPort} held, trying again")
+        except:
+            print_to_ui(f"Ports {serverPort}:{oscPort} held, trying again")
+            server_thread.stop()
             serverPort = randint(14000, 20000)
             oscPort = serverPort + 10
             await oscqs.stop()
@@ -408,7 +385,7 @@ async def main():
     set_ui_header(UI_HEADER_TEMPLATE.format(VERSION, oscPort, serverPort))
     redraw_ui()
 
-    await arousalloop(dispatcher, osc_address_space) #start main loop
+    await arousalloop(dispatcher, osc_address_space, oscqs) #start main loop
 
 
 try:
