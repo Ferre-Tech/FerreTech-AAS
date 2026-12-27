@@ -232,6 +232,18 @@ def config_tool(avatar_id = "") -> None:
         av_config = load_osc_config(filepath, osc_config, avatar_id)
     except OSError as e:
         print(e)
+        if avatar is None:
+            print("Outputting default template")
+            try:
+                with open(os.path.join(filepath, "ChangeMe"), "w") as f:
+                    f.write(f"{id}\n\n")
+                    f.write(TEMPLATE.format("ChangeMe", "", ""))
+                    f.close()
+            except OSError as e:
+                print(e)
+                print("Failed to write file")
+        elif avatar is not None:
+            return True
         return False
     try:
         if parse_config_file(av_config, avatar_id, data_folder):
