@@ -22,7 +22,11 @@ logger = logging.getLogger(__name__)
 class OSCQueryServiceAsync:
     """
     A class providing an OSCQuery service. Automatically sets up an oscquery http server and advertises the oscquery server and osc server on zeroconf.
+
+    Modified from the regular OSCQuery service class to serve async workflows.
     """
+
+    #TODO add websock support for better bidirectional communication with OSQuery software
 
     def __init__(
         self,
@@ -47,7 +51,7 @@ class OSCQueryServiceAsync:
         self.osc_ip = ipaddress.ip_address(osc_ip)
         self.zeroconf = None
         self.http_server = None
-        self.websock = None
+        #self.websock = None
 
         self.host_info = OSCHostInfo(
             server_name,

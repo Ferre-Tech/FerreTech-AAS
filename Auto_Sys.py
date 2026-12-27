@@ -204,7 +204,11 @@ async def get_values(vrchat: OSCQueryClient, vr_bits: AS_Config):
     except ConnectionResetError as e:
         print_to_ui(e)
         return -1
+    except ValueError:
+        return
     node:OSCPathNode = vr_bits.vrc_node.find_subnode("/avatar/parameters/arousalsys")
+    if node is None:
+        return
     if vr_bits.active != node.find_subnode("/avatar/parameters/arousalsys/activate").value[0]:
         vr_bits.active = node.find_subnode("/avatar/parameters/arousalsys/activate").value[0]
         vr_bits.activate_callback("", vr_bits.active)
@@ -219,15 +223,18 @@ async def get_values(vrchat: OSCQueryClient, vr_bits: AS_Config):
         vr_bits.zone_dict[item].enabled = node.find_subnode(f"/avatar/parameters/arousalsys/toggle/{vr_bits.zone_dict[item].id}").value[0]
 
     for zone in vr_bits.zone_dict:
-        current_node = node.find_subnode(f"{vr_bits.zone_dict[zone].node.full_path}")
+        current_node = vr_bits.vrc_node.find_subnode(f"{vr_bits.zone_dict[zone].node.full_path}")
         for child in current_node.contents:
-            if ("TouchSelf" in child.name or 
-            "TouchOthers" in child.name or
-            "DepthOthers" in child.name or
-            "DepthSelf" in child.name or
-            "FrotOthers" in child.name
+            if (f"{current_node.full_path}/TouchSelf" == child.full_path or 
+            f"{current_node.full_path}/TouchOthers" == child.full_path or
+            f"{current_node.full_path}/DepthOthers" == child.full_path or
+            f"{current_node.full_path}/DepthSelf" == child.full_path or
+            f"{current_node.full_path}/FrotOthers" == child.full_path
             ):
-                vr_bits.zone_dict[zone].filter_callback(child.full_path, child.value[0])
+                if child.type[0] != float:
+                    continue
+                else:
+                    vr_bits.zone_dict[zone].filter_callback(child.full_path, child.value[0])
 
 #Main async loop
 async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, oscqs: OSCQueryBrowser):
@@ -246,7 +253,10 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
                 if service_info is None:
                     continue
                 client = OSCQueryClient(service_info)
-                host_info = client.get_host_info()
+                try:
+                    host_info = client.get_host_info()
+                except:
+                    host_info = None
                 if host_info is None:
                     continue
                 elif "VRChat-Client" in host_info.name and host_info is not None:
@@ -256,8 +266,9 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
     del browser
 
     while vr_bits.id == "":
+        vrc_node: OSCPathNode = None
         try:
-            vrc_node: OSCPathNode = vrchat.query_node("/avatar") #Query VRC for current avatar ID
+            vrc_node= vrchat.query_node("/avatar") #Query VRC for current avatar ID
             #print_to_ui(vrc_node.full_path)
         except:
             if DEBUG is True:
