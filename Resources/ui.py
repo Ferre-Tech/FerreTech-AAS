@@ -1,10 +1,12 @@
 import os
+import logging
 from Resources.constants import LINE_LIMIT
 
 line_limit = LINE_LIMIT
 ui_header = ""
 messages = []
 current_arousal = 0
+logger = logging.getLogger(__name__)
 
 #Checks length of console messages list and removes the oldest entry if above the line limit
 def line_check() -> bool:
@@ -52,6 +54,7 @@ def clear_ui() -> None:
 
 #Use instead of standard print to save each previous entry
 def print_to_ui(msg) -> None:
+    logger.info(msg)
     messages.append(msg)
     if line_check():
         redraw_ui()

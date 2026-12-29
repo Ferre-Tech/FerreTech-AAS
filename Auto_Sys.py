@@ -1,12 +1,16 @@
 import time
 import asyncio
 import os
+import logging
+
+from logging import Logger
+
 from random import randint
 from pythonosc.dispatcher import Dispatcher
 from pythonosc.osc_server import AsyncIOOSCUDPServer
 from pathlib import Path
 from Resources.as_config import AS_Config, AS_Object
-from Resources.constants import DEBUG, callback, VERSION, UI_HEADER_TEMPLATE
+from Resources.constants import DEBUG, callback, VERSION, UI_HEADER_TEMPLATE, LOG_FORMAT
 
 from Resources.loadfile import load_config, check_for_config, list_configs
 from Resources.ui import redraw_ui, print_to_ui, set_ui_header, clear_ui, update_current_arousal
@@ -32,6 +36,8 @@ vrcPort = 9000
 line_limit = 25
 version = VERSION
 filepath = ""
+
+logger = logging.getLogger(__name__)
 
 #Global functions
 
@@ -177,10 +183,10 @@ def config_bits(bits_select, config, vrchat:OSCQueryClient, osc_address_space:OS
     return new_bits
 
 def first_load() -> bool:
-    
+    logger.info("Checking configs")
     #Check and see if any configs exist, if not, return false and wait for a new config to be created
     avail_configs = os.listdir(os.path.join(filepath, "Avatars"))
-
+    logger.info(f"{len(avail_configs)} found")
     if len(avail_configs) == 0:
         return False
     
@@ -195,8 +201,10 @@ def change_arousal(zone: AS_Object, base_arousal_gain: float):
     return float(base_arousal_gain) * float(zone.get_arousal_val())
 
 def generic_callback(address: str, *args, **kwargs):
+    logger.debug(f"Generic handler called {address} and {args}")
     if DEBUG is True:
         print_to_ui(f"Generic handler called {address} and {args}")
+
 
 async def get_values(vrchat: OSCQueryClient, vr_bits: AS_Config):
     try:
@@ -268,9 +276,10 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
     while vr_bits.id == "":
         vrc_node: OSCPathNode = None
         try:
-            vrc_node= vrchat.query_node("/avatar") #Query VRC for current avatar ID
-            #print_to_ui(vrc_node.full_path)
+            vrc_node = vrchat.query_node("/avatar") #Query VRC for current avatar ID
+            logger.info(f"Querying VRChat node. Recieved: {vrc_node}")
         except:
+            logger.debug("No valid node yet")
             if DEBUG is True:
                 print("No valid node yet")
         if vrc_node:
@@ -296,10 +305,10 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
     
     while True: #Program Async Main
         #Update all values from VRChat per loop. Holdover until websockets get implemented in OSCQuery (given the age of the last commit, might be a while)
-        if await get_values(vrchat, vr_bits) == -1:
-            vr_bits.changed = True
-            vr_bits.id = ""
-            vrchat = None
+        #if await get_values(vrchat, vr_bits) == -1:
+        #    vr_bits.changed = True
+        #    vr_bits.id = ""
+        #    vrchat = None
 
         if vr_bits.active is True and vr_bits.changed is False:
             
@@ -417,7 +426,13 @@ async def main():
             global serverPort
             global vrcIp
             global vrcPort
-            
+     
+            #Start logging
+            level = logging.INFO
+            if DEBUG:
+                level = logging.DEBUG
+            logging.basicConfig(filename=(os.path.join(filepath, "Ferretech_AAS.log")), level=level, format=LOG_FORMAT)
+            logger.info(f"Initializing FerreTech AAS - Current version {VERSION}")
             check_for_config()
 
             with open(os.path.join(filepath, 'ASConfig.cfg')) as f:
@@ -431,6 +446,7 @@ async def main():
                         serverPort = int(x[1])
             f.close()
         except OSError as e:
+            logger.DEBUG(f"FileError: {e}")
             if DEBUG is True:
                 print(e)
                 print("We tried, no file exists or something went wrong")
@@ -440,10 +456,12 @@ async def main():
         oscPort = serverPort + 10
         
         osc_address_space = OSCAddressSpace()
+        osc_address_space.add_node(OSCPathNode("/avatar",OSCAccess.NO_VALUE,None))
 
         oscqs = None
         while oscqs == None:
             try: #Try to make an OSCQuery server with the random ports; try again with new ports if it doesn't work
+                logger.info(f"Server details: IP - {serverIp} Port - {serverPort} OSC Port - {oscPort}")
                 oscqs = OSCQueryServiceAsync(
                     osc_address_space, "FerreTech-AAS", serverPort, oscPort, serverIp
                 )
@@ -452,6 +470,7 @@ async def main():
                 server = AsyncIOOSCUDPServer((serverIp, oscPort), dispatcher, server_thread)
                 transport, protocol = await server.create_serve_endpoint()
             except:
+                logger.warning(f"Failed to bind to {serverPort}:{oscPort}")
                 print_to_ui(f"Ports {serverPort}:{oscPort} held, trying again")
                 server_thread.stop()
                 serverPort = randint(14000, 20000)
@@ -463,21 +482,28 @@ async def main():
 
         await arousalloop(dispatcher, osc_address_space, oscqs) #start main loop
     except asyncio.CancelledError:
+        logger.info("Stopping threads")
         await oscqs.stop()
+        await server_thread.stop()
 
 
 try:
     asyncio.run(main())
 except Exception as e:
+    logger.critical(e)
+    logger.critical("Exiting due to error")
     print(e)
     print("Exiting due to error. Press enter to continue...")
     input()
     raise SystemExit(1)
 except OSError as e:
+    logger.critical(e)
+    logger.critical("Exiting due to error")
     print(e)
     print("Exiting due to error. Press enter to continue...")
     input()
     raise SystemExit(1)
 except KeyboardInterrupt:
+    logger.info("Exiting program")
     print("Exiting...")
     raise SystemExit(0)

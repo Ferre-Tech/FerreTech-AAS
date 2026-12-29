@@ -11,6 +11,10 @@ from pythonoscquery.shared.osc_access import OSCAccess
 from pythonoscquery.shared.osc_host_info import OSCHostInfo
 from pythonoscquery.pythonosc_callback_wrapper import map_node
 
+import logging
+
+logger = logging(__name__)
+
 #Checks for a change in depth of 5% or more.
 #Returns an int
 def depth_changed(currentPos, lastPos) -> int:
@@ -83,11 +87,55 @@ class AS_Config:
         self.osc_address_space = osc_address_space
         if self.vrc_node:
             self.node = vrc_node.find_subnode(f"/avatar/parameters/arousalsys")
-            map_node(self.node.find_subnode("/avatar/parameters/arousalsys/activate"), self.dispatcher, self.activate_callback)#mapping for activate value change
-            map_node(self.node.find_subnode("/avatar/parameters/arousalsys/reset"), self.dispatcher, self.reset_callback) #mapping for reset value change
-            map_node(self.node.find_subnode("/avatar/parameters/arousalsys/min_val"), self.dispatcher, self.set_min_val) #mapping for min value change
-            map_node(self.node.find_subnode("/avatar/parameters/arousalsys/reload"), self.dispatcher, self.reload_callback) #mapping for reload value change
-            map_node(vrc_node.find_subnode("/avatar/change"), self.dispatcher, self.id_select_callback) #mapping for avatar ID change
+            map_node(
+                self.node.find_subnode("/avatar/parameters/arousalsys/activate"), 
+                self.dispatcher, 
+                self.activate_callback, 
+                osc_address_space,
+                (
+                    "/avatar/parameters/arousalsys/activate", 
+                    self.osc_address_space.find_node("/avatar/parameters/arousalsys/activate").value
+                )
+            )#mapping for activate value change
+            map_node(
+                self.node.find_subnode("/avatar/parameters/arousalsys/reset"), 
+                self.dispatcher, 
+                self.reset_callback, 
+                osc_address_space, 
+                (
+                    "/avatar/parameters/arousalsys/reset"), 
+                    self.osc_address_space.find_node("/avatar/parameters/arousalsys/reset").value
+                )
+            ) #mapping for reset value change
+            map_node(
+                self.node.find_subnode("/avatar/parameters/arousalsys/min_val"), 
+                self.dispatcher, 
+                self.set_min_val, 
+                osc_address_space, 
+                (
+                    "/avatar/parameters/arousalsys/min_val", 
+                    self.node.find_subnode("/avatar/parameters/arousalsys/min_val").value
+                )
+            ) #mapping for min value change
+            map_node(
+                self.node.find_subnode("/avatar/parameters/arousalsys/reload"), 
+                self.dispatcher, 
+                self.reload_callback, 
+                osc_address_space,
+                (
+                    "/avatar/parameters/arousalsys/reload", 
+                    osc_address_space.find_node("/avatar/parameters/arousalsys/reload").value
+                )
+            ) #mapping for reload value change
+            map_node(
+                vrc_node.find_subnode("/avatar/change"), 
+                self.dispatcher, 
+                self.id_select_callback, 
+            (
+                "/avatar/change", 
+                osc_address_space.find_subnode("/avatar/change").value
+            )
+        ) #mapping for avatar ID change
 
     def __repr__(self):
         return f"Bits({self.name=}, {self.dispatcher=}, {self.__map_dict=}"
@@ -104,8 +152,12 @@ class AS_Config:
     
     #Bit config select callback
     def id_select_callback(self, address: str, x: str) -> None:
-        self.id = self.vrc_node.find_subnode("/avatar/changed").value
-        self.changed = True
+        if self.osc_address_space.find_node(address).value:
+            self.id = self.osc_address_space.find_node.value[0]
+            self.changed = True
+            logger.info(f"Avatar ID changed to {self.id}")
+        #self.id = self.osc_address_space.find_node("/avatar/changed").value
+        #self.changed = True
 
     #Reset arousal and all toggles
     def reset_callback(self, address: str, x: bool) -> None:
@@ -131,6 +183,7 @@ class AS_Config:
         self.__parameters[param_key] = param
 
     def get_message(self, parameter: str):
+        logger.debug(f"param: {parameter}, {self.osc_address_space.find_node(f"/avatar/parameters/{self.__parameters[parameter]}")}")
         if DEBUG is True:
             print(f"Param: {parameter}, /avatar/parameters/{self.__parameters[parameter]}")
         return f"/avatar/parameters/{self.__parameters[parameter]}"
@@ -157,6 +210,7 @@ class AS_Config:
             redraw_ui()
 
     def send_message(self, msg: str, val: any):
+        logger.debug(f"Sent {msg}: {val}")
         self._client.send_message(msg, val)
 
     def send_arousal(self):
@@ -185,11 +239,18 @@ class AS_Object():
         self.type: str = type
         self.last_pos: float = float("-inf")
         self.__pos_list: list = []
-        self.dispatcher: Dispatcher = dispatcher
         self.multiplier: float = multiplier
+        self.dispatcher = dispatcher
+        self.osc_tree = osc_address_space
 
         #Create nodes and mapping in the OSC Address space for use with OSCQuery
-        self.node = vrc_node.find_subnode(f"{message_preamble}{self.name}")
+        self.node = OSCPathNode(
+            f"{message_preamble}{self.name}",
+            OSCAccess.NO_VALUE,
+            None,
+            f"Root node for {self.name}. Holds child nodes for contacts data",
+        )
+        #self.node = vrc_node.find_subnode(f"{message_preamble}{self.name}")
         if self.node != None:
             map_node(self.node, self.dispatcher, self.filter_callback, osc_address_space)
             self.toggle_node = OSCPathNode (
@@ -198,7 +259,7 @@ class AS_Object():
                 False,
                 f"Disables {self.name} for arousal gain in the system"
             )
-            map_node(vrc_node.find_subnode(f"/avatar/parameters/arousalsys/toggle/{self.id}"), self.dispatcher, self.toggle_callback, osc_address_space)
+            map_node(self.toggle_node, self.dispatcher, self.toggle_callback, osc_address_space)
 
     def __repr__(self):
         return f"{self.name}: {self.type=}, {self.dispatcher=}, {self.__map_dict=}"

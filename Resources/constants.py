@@ -20,6 +20,8 @@ UI_HEADER_TEMPLATE = (
     "Listening on {1}:{2}\n"
 )
 
+LOG_FORMAT = '%(asctime)s : %(message)s'
+
 TEMPLATE = (
     "#Avatar file template\n\n" +
     "avtr_abc12345-1234-5678-abcd-abcdef1234567\n\n"
