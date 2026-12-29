@@ -1,8 +1,8 @@
 import time
 import asyncio
 import os
-import logging
 
+import logging
 from logging import Logger
 
 from random import randint
@@ -89,7 +89,7 @@ def config_bits(bits_select, config, vrchat:OSCQueryClient, osc_address_space:OS
 
     vrc_node = vrchat.query_node('/avatar')
     vrc_host = vrchat.get_host_info()
-    
+    bits_select.cleanup() #Clear old mappings from dispatcher
     new_bits = AS_Config(
         name, 
         bits_select.dispatcher, 
@@ -177,7 +177,7 @@ def config_bits(bits_select, config, vrchat:OSCQueryClient, osc_address_space:OS
     new_bits.id = bits_select.id
     new_bits.active = bits_select.active
     new_bits.changed = False
-
+    
     del bits_select
 
     return new_bits
@@ -200,11 +200,6 @@ def first_load() -> bool:
 def change_arousal(zone: AS_Object, base_arousal_gain: float):
     return float(base_arousal_gain) * float(zone.get_arousal_val())
 
-def generic_callback(address: str, *args, **kwargs):
-    logger.debug(f"Generic handler called {address} and {args}")
-    if DEBUG is True:
-        print_to_ui(f"Generic handler called {address} and {args}")
-
 #Main async loop
 async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, oscqs: OSCQueryBrowser):
     
@@ -215,7 +210,7 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
     first_load()
     #Hold in loop until id value assigned
     browser = OSCQueryBrowser()
-    while not vrchat:
+    while not vrchat: #Make a new OSCQuery Browser to search for the VRChat client by name
         await asyncio.sleep(1.0)  # Wait for discovery
         if browser:
             for service_info in browser.get_discovered_oscquery():
@@ -231,8 +226,8 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
                 elif "VRChat-Client" in host_info.name and host_info is not None:
                     vrchat = client
                     print_to_ui(f"Found OSC Host: {host_info.name} with ip {host_info.osc_ip}:{host_info.osc_port}")
-                    #await oscqs.stop()
-    #del browser
+                    await oscqs.stop()
+    del browser
 
     while vr_bits.id == "":
         vrc_node: OSCPathNode = None
@@ -244,11 +239,14 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
             if DEBUG is True:
                 print("No valid node yet")
         if vrc_node:
-            if config_tool(vrc_node.find_subnode("/avatar/change").value[0]) is False:
-                vr_bits.id = ""
-                await asyncio.sleep(10.0)
-            else:
-                vr_bits.id = vrc_node.find_subnode("/avatar/change").value[0]
+            try:
+                if config_tool(vrc_node.find_subnode("/avatar/change").value[0]) is False:
+                    vr_bits.id = ""
+                    await asyncio.sleep(10.0)
+                else:
+                    vr_bits.id = vrc_node.find_subnode("/avatar/change").value[0]
+            except:
+                logger.warning("Node wasn't found")
 
     #Make a new object with specific configs.
     av_config = None
@@ -262,7 +260,7 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
         vr_bits.id = ""
     else:
         vr_bits = config_bits(vr_bits, load_config(av_config), vrchat, osc_address_space)
-    
+    timer = float("-inf") #timer for list decay
     while True: #Program Async Main
 
         if vr_bits.active is True and vr_bits.changed is False:
@@ -275,11 +273,11 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
                     continue
                 if time.time() > start_time + 0.1:
                     change = change_arousal(zone_obj, vr_bits.arousal_increase)
-                    if change > 0.005:
+                    if change > 0.002:
                             vr_bits.arousal += change
                             vr_bits.last_touch = time.time()
                     #If not touched, remove stale values (to better track the change since last check)
-                    if zone_obj.get_pos_list_len() > 0:
+                    if zone_obj.get_pos_list_len() > 1:
                         zone_obj.decay_pos_list()
             
             #latch states
@@ -356,11 +354,11 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
                     vr_bits.id = ""
             else: #No file exists or file would have no messages. Ignoring and looping until next change
                 vr_bits.changed = False
-                vr_bits = AS_Config("None", dispatcher)
-                list_configs(os.path.join(filepath, "Avatars"))
+                vr_bits.cleanup()
+                vr_bits = AS_Config("None", dispatcher, vrc_node, osc_address_space)
 
             
-        await asyncio.sleep(0.01) #Sleep to allow OSC to listen for updates 
+        await asyncio.sleep(0.05) #Sleep to allow OSC to listen for updates 
 
 #Main OSC Async loop - Listens in between main loop runs
 #Create the dispatcher for OSC messages and hand it off to the async loop
@@ -398,8 +396,6 @@ async def main():
             if DEBUG:
                 level = logging.DEBUG
             logging.basicConfig(filename=(os.path.join(filepath, "Ferretech_AAS.log")), filemode="w", level=level, format=LOG_FORMAT)
-            ch = logging.StreamHandler()
-            ch.setLevel(level)
             logger.info(f"Initializing FerreTech AAS - Current version {VERSION}")
             check_for_config()
 
@@ -460,7 +456,13 @@ async def main():
             await oscqs.stop()
         if server_thread is not None:
             server_thread.stop()
-
+    except KeyboardInterrupt:
+        logger.info("Stopping threads")
+        if oscqs is not None:
+            await oscqs.stop()
+        if server_thread is not None:
+            server_thread.stop()
+        raise KeyboardInterrupt
 
 try:
     asyncio.run(main())

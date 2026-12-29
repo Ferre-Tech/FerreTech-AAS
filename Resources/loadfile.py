@@ -1,5 +1,7 @@
 from pathlib import Path
 import os
+import logging
+from logging import Logger
 from Resources.constants import VERSION, DEBUG, TEMPLATE
 
 header = (
@@ -12,6 +14,7 @@ header = (
 debug = DEBUG
 version = VERSION
 template = TEMPLATE
+logger = logging.getLogger(__name__)
 
 #Only checks for config containing template data, server IPs, and server ports. later to be unecessary with OSCQuery
 def check_for_config() -> bool:
@@ -19,8 +22,10 @@ def check_for_config() -> bool:
     
     if os.name == 'nt':
         filepath = os.path.join(Path.home(), 'AppData\\Roaming\\FerreTech')
+        logger.debug(f"OS is Windows, filepath is: {filepath}")
     else:
         filepath = os.path.join(Path.home(), 'Documents/FerreTech')
+        logger.debug(f"OS is Mac/Linux, filepath is: {filepath}")
         
     if debug is True:
         print(filepath)
@@ -31,9 +36,11 @@ def check_for_config() -> bool:
     except FileNotFoundError:
         os.mkdir(filepath)
     except PermissionError:
+        logger.error("No permission to access folder")
         print("No permission to access this folder")
         return False
     except NotADirectoryError:
+        logger.error("Not a directory. This shouldn't happen")
         print("Filepath is not a directory")
         return False
     
@@ -43,9 +50,11 @@ def check_for_config() -> bool:
         os.mkdir(os.path.join(filepath, "Avatars"))
     except PermissionError:
         print("No permission to access this folder")
+        logger.error("No permission to access folder. Check file permissions")
         return False
     except NotADirectoryError:
         print("Filepath is not a directory")
+        logger.error("Not a directory. This shouldn't happen")
         return False
     
     if debug is True:
@@ -127,7 +136,6 @@ def check_for_config() -> bool:
     print(f"Config file doesn't exist. Attempting to create file at {filepath}" + "/ASConfig.cfg")
     try:
         f = open("ASConfig.cfg", "x")
-        #time.sleep(3)
     except:
         print(f"Unable to create file 'ASConfig.cfg' at {filepath}. Does this file already exist?")
         return False

@@ -3,6 +3,7 @@ from pythonosc import udp_client
 from enum import Enum
 from Resources.ui import print_to_ui, redraw_ui, clear_ui
 from Resources.constants import callback, DEBUG
+import time
 
 #OSCQuery imports
 from pythonoscquery.shared.osc_address_space import OSCAddressSpace
@@ -16,14 +17,9 @@ from logging import Logger
 
 logger = logging.getLogger(__name__)
 
-#Checks for a change in depth of 5% or more.
-#Returns an int
-def depth_changed(currentPos, lastPos) -> int:
-    if currentPos >= (lastPos + (lastPos * 0.1)) or currentPos <= (lastPos - (lastPos * 0.1)):
-        return 1
-    elif currentPos >= (lastPos + (lastPos * 0.2)) or currentPos <= (lastPos - (lastPos * 0.2)):
-        return 2
-    return 0
+#timers for use within callbacks
+timer = time.time()
+timer_debug = time.time()
 
 def get_lowest_val(val_list: list, low_val: float):
     if val_list == []:
@@ -86,15 +82,22 @@ class AS_Config:
         self.min_val: float = 0.0
         self.vrc_node = vrc_node
         self.osc_address_space = osc_address_space
-        if self.vrc_node:
+        if self.vrc_node: #map nodes for OSCQuery
             self.node = vrc_node.find_subnode(f"/avatar/parameters/arousalsys")
-            map_node(vrc_node, dispatcher, self.generic_callback, osc_address_space)
+            map_node( #Probably not needed, but theoretically maps this node and all child nodes based on the VRC node
+                vrc_node, 
+                dispatcher, 
+                self.generic_callback, 
+                osc_address_space
+            )
+            #Map all the arousal system parameters
             map_node(
                 self.node.find_subnode("/avatar/parameters/arousalsys/activate"), 
                 self.dispatcher, 
                 self.activate_callback, 
                 osc_address_space
             )#mapping for activate value change
+            self.active = self.node.find_subnode("/avatar/parameters/arousalsys/activate").value #grab the current state from VRChat
             map_node(
                 self.node.find_subnode("/avatar/parameters/arousalsys/reset"), 
                 self.dispatcher, 
@@ -107,6 +110,7 @@ class AS_Config:
                 self.set_min_val, 
                 osc_address_space
             ) #mapping for min value change
+            self.min_val = self.node.find_subnode("/avatar/parameters/arousalsys/min_val").value #grab the current state from VRChat
             map_node(
                 self.node.find_subnode("/avatar/parameters/arousalsys/reload"), 
                 self.dispatcher, 
@@ -119,14 +123,26 @@ class AS_Config:
                 self.id_select_callback, 
                 osc_address_space
             ) #mapping for avatar ID change
+    #end of init
 
     def __repr__(self):
         return f"Bits({self.name=}, {self.dispatcher=}"
 
+    def cleanup(self):
+        logger.debug(f"Removing mappings from dispatcher for {self.name}")
+        if self.vrc_node: #Check that the VRC node exists to avoid errors during unmapping
+            self.dispatcher.unmap("/avatar/parameters/arousalsys/activate", list(self.dispatcher.handlers_for_address("/avatar/parameters/arousalsys/activate"))[0])
+            self.dispatcher.unmap("/avatar/parameters/arousalsys/reset", list(self.dispatcher.handlers_for_address("/avatar/parameters/arousalsys/reset"))[0])
+            self.dispatcher.unmap("/avatar/parameters/arousalsys/min_val", list(self.dispatcher.handlers_for_address("/avatar/parameters/arousalsys/min_val"))[0])
+            self.dispatcher.unmap("/avatar/parameters/arousalsys/reload", list(self.dispatcher.handlers_for_address("/avatar/parameters/arousalsys/reload"))[0])
+            self.dispatcher.unmap("/avatar/change", list(self.dispatcher.handlers_for_address("/avatar/change"))[0])
+
+        for child in self.zone_dict: #Clear all dispatcher mappings for all child nodes as well
+            self.zone_dict[child].cleanup()
 
     #Callbacks section for OSC Messaging and cleaning up handlers
 
-    def generic_callback(self, address: str, x: any) -> None:
+    def generic_callback(self, address: str, x: any) -> None: #Does literally nothing. Only here to map containers into osc_address_space
         logger.debug(f"Generic callback handled {address} with value {x}")
 
     #Enable and disable the system
@@ -143,8 +159,6 @@ class AS_Config:
             self.id = x
             self.changed = True
             logger.info(f"Avatar ID changed to {self.id}")
-        #self.id = self.osc_address_space.find_node("/avatar/changed").value
-        #self.changed = True
 
     #Reset arousal and all toggles
     def reset_callback(self, address: str, x: bool) -> None:
@@ -172,7 +186,7 @@ class AS_Config:
         self.__parameters[param_key] = param
 
     def get_message(self, parameter: str):
-        logger.debug(f"param: {parameter}, {self.osc_address_space.find_node(f"/avatar/parameters/{self.__parameters[parameter]}")}")
+        logger.debug(f"param: {parameter}, /avatar/parameters/{self.__parameters[parameter]}")
         if DEBUG is True:
             print(f"Param: {parameter}, /avatar/parameters/{self.__parameters[parameter]}")
         return f"/avatar/parameters/{self.__parameters[parameter]}"
@@ -183,13 +197,13 @@ class AS_Config:
         
         if self.arousal < 1.5 and self.pre[1] is True:
             self.pre[1] = False
-            self.osc_address_space.find_node(self.get_message("pre")).value = False
+            self.send_message(self.get_message("pre"), False)
         if self.arousal < 1.5 and self.throb[1] is True:
             self.throb[1] = False
-            self.osc_address_space.find_node(self.get_message("throb")).value =  False
+            self.send_message(self.get_message("throb"), False)
         if self.arousal < 0.8 and self.sps[1] is True:
             self.sps[1] = False
-            self.osc_address_space.find_node(self.get_message("sps")).value = False
+            self.send_message(self.get_message("sps"), False)
 
         if self.arousal < 0.005 and self.arousal >= 0.0: #reset everything
             self.pre[1] = False
@@ -227,57 +241,56 @@ class AS_Object():
         self.name: str = name
         self.type: str = type
         self.last_pos: float = float("-inf")
-        self.__pos_list: list = []
+        self.__pos_list: list = [0.0]
         self.multiplier: float = multiplier
         self.dispatcher = dispatcher
         self.osc_tree = osc_address_space
 
         #Create nodes and mapping in the OSC Address space for use with OSCQuery
-        self.node = OSCPathNode(
-            f"{message_preamble}{self.name}",
-            OSCAccess.NO_VALUE,
-            None,
-            f"Root node for {self.name}. Holds child nodes for contacts data",
-        )
-        #self.node = vrc_node.find_subnode(f"{message_preamble}{self.name}")
-        if self.node != None:
-            map_node(self.node, self.dispatcher, self.filter_callback, osc_address_space)
-            self.toggle_node = OSCPathNode (
-                f"/avatar/parameters/arousalsys/toggle/{self.id}",
-                OSCAccess.READWRITE_VALUE,
-                False,
-                f"Disables {self.name} for arousal gain in the system"
-            )
-            map_node(self.toggle_node, self.dispatcher, self.toggle_callback, osc_address_space)
+        self.node = vrc_node.find_subnode(f"{message_preamble}{self.name}")
+        for node in self.node.contents: #Set the nodes for magnitude; this is the value used for arousal increase
+            if node:
+                if "SenderVelocityMagnitude" in node.full_path:
+                    map_node(
+                        node, 
+                        self.dispatcher, 
+                        self.filter_callback, 
+                        osc_address_space
+                    )
 
     def __repr__(self):
         return f"{self.name}: {self.type=}, {self.dispatcher=}"
+
+    def cleanup(self):
+        logger.debug(f"Removing mappings from dispatcher for {self.name}")
+        for child_node in self.node.contents:
+            tmp = list(self.dispatcher.handlers_for_address(self.node.full_path))
+            if len(tmp) > 0:
+                self.dispatcher.unmap(self.node.full_path, tmp[0])
+        self.dispatcher = None
+
     
     #Filters for all messages from OSCGB relevant to this specific SPS component. Further filtering and handling will be done from object functions per response
     def filter_callback(self, address: str, *args: any) -> None:
+        global timer
+        global timer_debug
         if len(args) < 1:
             return
         
-        if f"{self.node.full_path}/" not in address:
-            return
         node = self.osc_tree.find_node(address)
         if node is None:
             return
-
-        if (node.name == "TouchSelf" or 
-            node.name == "TouchOthers" or
-            node.name == "DepthOthers" or
-            node.name == "DepthSelf" or
-            node.name == "FrotOthers"
-            ):
-            current_pos = round(args[0], 3)
-            if current_pos < 0:
-                current_pos = current_pos * -1
-            if current_pos is not self.last_pos:
-                self.__pos_list.append(current_pos)
-                self.last_pos = current_pos
-            if len(self.__pos_list) > 25:
-                self.__pos_list.pop(0)
+        if time.time() > timer + 0.1:
+            timer = time.time()
+            if "_SenderVelocityMagnitude" in address:
+                current_pos = round(args[0], 3)
+                if current_pos < 0.002:
+                    return
+                if current_pos != self.last_pos:
+                    self.__pos_list.append(current_pos)
+                    self.last_pos = current_pos
+                if len(self.__pos_list) > 25:
+                    self.__pos_list.pop(0)
 
         print(end="")
         return
@@ -295,14 +308,15 @@ class AS_Object():
     def __get_delta_vel(self) -> float:
         if self.__pos_list == []:
             return 0.0
-        
+
         val_list = self.__pos_list.copy()
         val_list.sort(reverse=True)
         high_val = val_list[0]
+        if high_val > 1.0:
+            high_val = 1.0
         low_val = val_list[-1]
         delta = high_val - low_val
         #print_to_ui(f"{high_val}:{low_val} - {delta}") #uncomment to see the high, low, and delta value before it is added to the position list
-        self.__pos_list = [self.__pos_list.pop()]
         return round(delta, 3)
     
     def get_arousal_val(self) -> float:
