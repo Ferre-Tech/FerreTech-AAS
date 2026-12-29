@@ -135,26 +135,30 @@ def parse_config_file(avatar_config:dict, id:str, filepath:str) -> bool:
     print(f"Attempting to export config to {os.path.join(filepath, av_name)}")
 
     updated_conf = ""
-    try: #Try to open and update any changed prefix on parameters if a config has data
-        with open(os.path.join(filepath, av_name), "r") as f:
-            conf_old = []
+    if os.path.exists(os.path.join(filepath, av_name)):
+        try: #Try to open and update any changed prefix on parameters if a config has data
+            with open(os.path.join(filepath, av_name), "r") as f:
+                conf_old = []
 
-            for line in f:
-                conf_old.append(line)
+                for line in f:
+                    conf_old.append(line)
 
-            #if config exists and is not empty, try to re-write the parameter names for user set variables and write to file
-            if conf_old != []:
-                conf = update_user_config(osc_msg["namelist"], conf_old)
-                if "avtr_" in conf[0]:
-                    for line in conf:
-                        updated_conf += line
-            
-            f.close()
-    except OSError as e:
-        print(e)
-
+                #if config exists and is not empty, try to re-write the parameter names for user set variables and write to file
+                if conf_old != []:
+                    conf = update_user_config(osc_msg["namelist"], conf_old)
+                    if "avtr_" in conf[0]:
+                        for line in conf:
+                            updated_conf += line
+                
+                f.close()
+        except OSError as e:
+            print(e)
+    
     try:
-        with open(os.path.join(filepath, av_name), "w") as f: #Presently will simply overwrite the existing file if the ID changes but the name does not
+        write_mode = "x"
+        if os.path.exists(os.path.join(filepath, av_name)):
+            write_mode = "w"
+        with open(os.path.join(filepath, av_name), write_mode) as f: #Presently will simply overwrite the existing file if the ID changes but the name does not
             
             #if config was updated, write it and return
             if updated_conf != "":
@@ -170,12 +174,16 @@ def parse_config_file(avatar_config:dict, id:str, filepath:str) -> bool:
                     continue
                 msg = osc_msg[name]
                 msg = msg.split("/")
-                msg_name = msg[-2]
+                if len(msg) < 6:
+                    continue
+                msg_name = msg[5]
 
-                if msg_name not in msg_dict and msg_name != "Version" and msg[-3] == "OGB": #If parameter not yet in the dict, add it
+                if msg_name not in msg_dict and "version" not in osc_msg[name].lower() and msg[3] == "OGB": #If parameter not yet in the dict, add it
+                    if re.search("\\w+_\\w+", msg[6]) is not None: #if the following value isn't a single word, skip it. avoids adding the uneeded contact params
+                        continue
                     msg = osc_msg[name]
                     msg = msg.split("/")
-                    name = msg[-2]
+                    name = msg[5]
                     sps_type = -1
                     for item in msg: #Set SPS type
                         match item:
@@ -234,7 +242,7 @@ def config_tool(avatar_id = "") -> None:
         print(e)
         return False
     try:
-        if parse_config_file(av_config, avatar_id, data_folder):
+        if parse_config_file(av_config, avatar_id, data_folder) is True:
             print(f"Config file written to {data_folder}.\n")
     except OSError as e:
         print(e)

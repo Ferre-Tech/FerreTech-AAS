@@ -26,8 +26,6 @@ class OSCQueryServiceAsync:
     Modified from the regular OSCQuery service class to serve async workflows.
     """
 
-    #TODO add websock support for better bidirectional communication with OSQuery software
-
     def __init__(
         self,
         address_space: OSCAddressSpace,
@@ -51,7 +49,6 @@ class OSCQueryServiceAsync:
         self.osc_ip = ipaddress.ip_address(osc_ip)
         self.zeroconf = None
         self.http_server = None
-        #self.websock = None
 
         self.host_info = OSCHostInfo(
             server_name,
@@ -67,8 +64,8 @@ class OSCQueryServiceAsync:
             "UDP",
         )
 
-        def cleanup():
-            self.stop()
+        async def cleanup():
+            await self.stop()
 
         atexit.register(cleanup)
 

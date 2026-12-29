@@ -205,45 +205,6 @@ def generic_callback(address: str, *args, **kwargs):
     if DEBUG is True:
         print_to_ui(f"Generic handler called {address} and {args}")
 
-
-async def get_values(vrchat: OSCQueryClient, vr_bits: AS_Config):
-    try:
-        vr_bits.vrc_node = vrchat.query_node("/avatar")
-    except ConnectionResetError as e:
-        print_to_ui(e)
-        return -1
-    except ValueError:
-        return
-    node:OSCPathNode = vr_bits.vrc_node.find_subnode("/avatar/parameters/arousalsys")
-    if node is None:
-        return
-    if vr_bits.active != node.find_subnode("/avatar/parameters/arousalsys/activate").value[0]:
-        vr_bits.active = node.find_subnode("/avatar/parameters/arousalsys/activate").value[0]
-        vr_bits.activate_callback("", vr_bits.active)
-    if node.find_subnode("/avatar/parameters/arousalsys/reset").value[0]:
-        vr_bits.reset_callback("", True)
-    
-    min_val: float = node.find_subnode("/avatar/parameters/arousalsys/min_val").value[0]
-    if min_val is not None:
-        vr_bits.set_min_val("", min_val)
-    vr_bits.changed = node.find_subnode("/avatar/parameters/arousalsys/reload").value[0]
-    for item in vr_bits.zone_dict:
-        vr_bits.zone_dict[item].enabled = node.find_subnode(f"/avatar/parameters/arousalsys/toggle/{vr_bits.zone_dict[item].id}").value[0]
-
-    for zone in vr_bits.zone_dict:
-        current_node = vr_bits.vrc_node.find_subnode(f"{vr_bits.zone_dict[zone].node.full_path}")
-        for child in current_node.contents:
-            if (f"{current_node.full_path}/TouchSelf" == child.full_path or 
-            f"{current_node.full_path}/TouchOthers" == child.full_path or
-            f"{current_node.full_path}/DepthOthers" == child.full_path or
-            f"{current_node.full_path}/DepthSelf" == child.full_path or
-            f"{current_node.full_path}/FrotOthers" == child.full_path
-            ):
-                if child.type[0] != float:
-                    continue
-                else:
-                    vr_bits.zone_dict[zone].filter_callback(child.full_path, child.value[0])
-
 #Main async loop
 async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, oscqs: OSCQueryBrowser):
     
@@ -270,8 +231,8 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
                 elif "VRChat-Client" in host_info.name and host_info is not None:
                     vrchat = client
                     print_to_ui(f"Found OSC Host: {host_info.name} with ip {host_info.osc_ip}:{host_info.osc_port}")
-                    await oscqs.stop()
-    del browser
+                    #await oscqs.stop()
+    #del browser
 
     while vr_bits.id == "":
         vrc_node: OSCPathNode = None
@@ -283,35 +244,28 @@ async def arousalloop(dispatcher:Dispatcher, osc_address_space:OSCAddressSpace, 
             if DEBUG is True:
                 print("No valid node yet")
         if vrc_node:
-            node = vrc_node.find_subnode('/avatar/change')
-            if node:
-                vr_bits.id = node.value[0]
-        if config_tool(vr_bits.id) is False:
-            vr_bits.id = ""
-            await asyncio.sleep(10.0)
+            if config_tool(vrc_node.find_subnode("/avatar/change").value[0]) is False:
+                vr_bits.id = ""
+                await asyncio.sleep(10.0)
+            else:
+                vr_bits.id = vrc_node.find_subnode("/avatar/change").value[0]
 
     #Make a new object with specific configs.
     av_config = None
     for config in os.listdir(os.path.join(filepath,"Avatars")):
         with open(config, "r") as file:
-            if str(vr_bits.id) in file.readline():
+            if vr_bits.id in file.readline():
                 av_config = config
                 break
 
     if av_config == None:
         vr_bits.id = ""
-
-    vr_bits = config_bits(vr_bits, load_config(av_config), vrchat, osc_address_space)
+    else:
+        vr_bits = config_bits(vr_bits, load_config(av_config), vrchat, osc_address_space)
     
     while True: #Program Async Main
-        #Update all values from VRChat per loop. Holdover until websockets get implemented in OSCQuery (given the age of the last commit, might be a while)
-        #if await get_values(vrchat, vr_bits) == -1:
-        #    vr_bits.changed = True
-        #    vr_bits.id = ""
-        #    vrchat = None
 
         if vr_bits.active is True and vr_bits.changed is False:
-            
 
             #For each defined plug/socket/touchzone check its delta change and return its multiplier
             # Tested with time smoothing and the await seems to be good enough for smooth changes
@@ -420,18 +374,32 @@ async def main():
         else:
             filepath = os.path.join(Path.home(), 'Documents/FerreTech')
 
+        if os.path.exists(os.path.join(filepath, "Ferretech_AAS.log")):
+            try:
+                with open(os.path.join(filepath, "Ferretech_AAS.log"), "r") as old_log:
+                    with open(os.path.join(filepath, "Ferretech_AAS.log_old"), "w") as backup_log:
+                        for line in old_log:
+                            backup_log.write(line)
+                    backup_log.close()
+                old_log.close()
+            except OSError as e:
+                logger.warning("Could not move logfile")
+
         #Whether the config file exists or not, look for the file to try and read the server config
         try:
             global serverIp
             global serverPort
             global vrcIp
             global vrcPort
-     
+            global DEBUG
+
             #Start logging
             level = logging.INFO
             if DEBUG:
                 level = logging.DEBUG
-            logging.basicConfig(filename=(os.path.join(filepath, "Ferretech_AAS.log")), level=level, format=LOG_FORMAT)
+            logging.basicConfig(filename=(os.path.join(filepath, "Ferretech_AAS.log")), filemode="w", level=level, format=LOG_FORMAT)
+            ch = logging.StreamHandler()
+            ch.setLevel(level)
             logger.info(f"Initializing FerreTech AAS - Current version {VERSION}")
             check_for_config()
 
@@ -444,6 +412,9 @@ async def main():
                     if "serverPort" in line:
                         x = x.split("= ")
                         serverPort = int(x[1])
+                    if "debug" in line.lower():
+                        x = x.split("= ")
+                        DEBUG = bool(x[1])
             f.close()
         except OSError as e:
             logger.DEBUG(f"FileError: {e}")
@@ -459,6 +430,7 @@ async def main():
         osc_address_space.add_node(OSCPathNode("/avatar",OSCAccess.NO_VALUE,None))
 
         oscqs = None
+        server_thread = None
         while oscqs == None:
             try: #Try to make an OSCQuery server with the random ports; try again with new ports if it doesn't work
                 logger.info(f"Server details: IP - {serverIp} Port - {serverPort} OSC Port - {oscPort}")
@@ -472,7 +444,8 @@ async def main():
             except:
                 logger.warning(f"Failed to bind to {serverPort}:{oscPort}")
                 print_to_ui(f"Ports {serverPort}:{oscPort} held, trying again")
-                server_thread.stop()
+                if server_thread is not None:
+                    server_thread.stop()
                 serverPort = randint(14000, 20000)
                 oscPort = serverPort + 10
                 await oscqs.stop()
@@ -483,19 +456,14 @@ async def main():
         await arousalloop(dispatcher, osc_address_space, oscqs) #start main loop
     except asyncio.CancelledError:
         logger.info("Stopping threads")
-        await oscqs.stop()
-        await server_thread.stop()
+        if oscqs is not None:
+            await oscqs.stop()
+        if server_thread is not None:
+            server_thread.stop()
 
 
 try:
     asyncio.run(main())
-except Exception as e:
-    logger.critical(e)
-    logger.critical("Exiting due to error")
-    print(e)
-    print("Exiting due to error. Press enter to continue...")
-    input()
-    raise SystemExit(1)
 except OSError as e:
     logger.critical(e)
     logger.critical("Exiting due to error")
@@ -507,3 +475,10 @@ except KeyboardInterrupt:
     logger.info("Exiting program")
     print("Exiting...")
     raise SystemExit(0)
+except Exception as e: #last line catchall for exceptions
+    logger.critical(e)
+    logger.critical("Exiting due to error")
+    print(e)
+    print("Exiting due to error. Press enter to continue...")
+    input()
+    raise SystemExit(1)

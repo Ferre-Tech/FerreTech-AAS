@@ -12,8 +12,9 @@ from pythonoscquery.shared.osc_host_info import OSCHostInfo
 from pythonoscquery.pythonosc_callback_wrapper import map_node
 
 import logging
+from logging import Logger
 
-logger = logging(__name__)
+logger = logging.getLogger(__name__)
 
 #Checks for a change in depth of 5% or more.
 #Returns an int
@@ -87,73 +88,59 @@ class AS_Config:
         self.osc_address_space = osc_address_space
         if self.vrc_node:
             self.node = vrc_node.find_subnode(f"/avatar/parameters/arousalsys")
+            map_node(vrc_node, dispatcher, self.generic_callback, osc_address_space)
             map_node(
                 self.node.find_subnode("/avatar/parameters/arousalsys/activate"), 
                 self.dispatcher, 
                 self.activate_callback, 
-                osc_address_space,
-                (
-                    "/avatar/parameters/arousalsys/activate", 
-                    self.osc_address_space.find_node("/avatar/parameters/arousalsys/activate").value
-                )
+                osc_address_space
             )#mapping for activate value change
             map_node(
                 self.node.find_subnode("/avatar/parameters/arousalsys/reset"), 
                 self.dispatcher, 
                 self.reset_callback, 
-                osc_address_space, 
-                (
-                    "/avatar/parameters/arousalsys/reset"), 
-                    self.osc_address_space.find_node("/avatar/parameters/arousalsys/reset").value
-                )
+                osc_address_space
             ) #mapping for reset value change
             map_node(
                 self.node.find_subnode("/avatar/parameters/arousalsys/min_val"), 
                 self.dispatcher, 
                 self.set_min_val, 
-                osc_address_space, 
-                (
-                    "/avatar/parameters/arousalsys/min_val", 
-                    self.node.find_subnode("/avatar/parameters/arousalsys/min_val").value
-                )
+                osc_address_space
             ) #mapping for min value change
             map_node(
                 self.node.find_subnode("/avatar/parameters/arousalsys/reload"), 
                 self.dispatcher, 
                 self.reload_callback, 
-                osc_address_space,
-                (
-                    "/avatar/parameters/arousalsys/reload", 
-                    osc_address_space.find_node("/avatar/parameters/arousalsys/reload").value
-                )
+                osc_address_space
             ) #mapping for reload value change
             map_node(
                 vrc_node.find_subnode("/avatar/change"), 
                 self.dispatcher, 
                 self.id_select_callback, 
-            (
-                "/avatar/change", 
-                osc_address_space.find_subnode("/avatar/change").value
-            )
-        ) #mapping for avatar ID change
+                osc_address_space
+            ) #mapping for avatar ID change
 
     def __repr__(self):
-        return f"Bits({self.name=}, {self.dispatcher=}, {self.__map_dict=}"
+        return f"Bits({self.name=}, {self.dispatcher=}"
 
 
     #Callbacks section for OSC Messaging and cleaning up handlers
 
+    def generic_callback(self, address: str, x: any) -> None:
+        logger.debug(f"Generic callback handled {address} with value {x}")
+
     #Enable and disable the system
     def activate_callback(self, address: str, activate: bool) -> None:
-        if activate:
+        if activate is True and self.active is False:
             print_to_ui("Arousal System activated")
-        if activate is not True:
+        elif activate is False and self.active is True:
             print_to_ui("Arousal System deactivated")
+        self.active = activate
     
     #Bit config select callback
     def id_select_callback(self, address: str, x: str) -> None:
-        if self.osc_address_space.find_node(address).value:
-            self.id = self.osc_address_space.find_node.value[0]
+        if self.osc_address_space.find_node(address).value and self.id != x:
+            self.id = x
             self.changed = True
             logger.info(f"Avatar ID changed to {self.id}")
         #self.id = self.osc_address_space.find_node("/avatar/changed").value
@@ -161,17 +148,19 @@ class AS_Config:
 
     #Reset arousal and all toggles
     def reset_callback(self, address: str, x: bool) -> None:
-        self.arousal = 0.0
-        self.pre[1] = False
-        self.throb[1] = False
-        self.sps[1] = False
-        self.send_message(self.get_message("pre"), False)
-        self.send_message(self.get_message("sps"), False)
-        self.send_message(self.get_message("throb"), False)
+        if x is True:
+            self.arousal = 0.0
+            self.pre[1] = False
+            self.throb[1] = False
+            self.sps[1] = False
+            self.send_message(self.get_message("pre"), False)
+            self.send_message(self.get_message("sps"), False)
+            self.send_message(self.get_message("throb"), False)
 
     #Reload current config
     def reload_callback(self, address: str, x: bool) -> None:
-        self.changed = True
+        if x is True:
+            self.changed = True
 
     #Minimum arousal value
     def set_min_val(self, address: str, x: float) -> None:
@@ -262,7 +251,7 @@ class AS_Object():
             map_node(self.toggle_node, self.dispatcher, self.toggle_callback, osc_address_space)
 
     def __repr__(self):
-        return f"{self.name}: {self.type=}, {self.dispatcher=}, {self.__map_dict=}"
+        return f"{self.name}: {self.type=}, {self.dispatcher=}"
     
     #Filters for all messages from OSCGB relevant to this specific SPS component. Further filtering and handling will be done from object functions per response
     def filter_callback(self, address: str, *args: any) -> None:
@@ -271,12 +260,15 @@ class AS_Object():
         
         if f"{self.node.full_path}/" not in address:
             return
+        node = self.osc_tree.find_node(address)
+        if node is None:
+            return
 
-        elif ("TouchSelf" in address or 
-            "TouchOthers" in address or
-            "DepthOthers" in address or
-            "DepthSelf" in address or
-            "FrotOthers" in address
+        if (node.name == "TouchSelf" or 
+            node.name == "TouchOthers" or
+            node.name == "DepthOthers" or
+            node.name == "DepthSelf" or
+            node.name == "FrotOthers"
             ):
             current_pos = round(args[0], 3)
             if current_pos < 0:
